@@ -1,0 +1,132 @@
+# Builds a release APK signed with the real BackTune key, so it installs over
+# the app already on the phone (same package, same signature, data kept).
+#
+#   push to main, or "Run workflow" on main
+#       Replaces the pre-release "latest-main". Its download link never changes:
+#       https://github.com/<owner>/<repo>/releases/download/latest-main/BackTune-latest.apk
+#   "Run workflow" on another branch
+#       The APK is kept only as a workflow artifact (30 days).
+#   push a tag vX.Y.Z (must equal versionName in app/build.gradle.kts)
+#       A normal Release, which the in-app update check reads.
+#
+# Needs four repository secrets (Settings > Secrets and variables > Actions):
+#   BACKTUNE_KEYSTORE_BASE64   the release .jks file, base64-encoded
+#   BACKTUNE_STORE_PASSWORD    keystore.properties: storePassword
+#   BACKTUNE_KEY_ALIAS         keystore.properties: keyAlias
+#   BACKTUNE_KEY_PASSWORD      keystore.properties: keyPassword
+# Without them the job fails, rather than publish an APK signed with a
+# throwaway debug key that would not install over the phone's app.
+
+name: Release APK
+
+on:
+  push:
+    branches: [main]
+    tags: ['v*']
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release-apk-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - uses: gradle/actions/setup-gradle@v5
+
+      - name: Write signing config
+        env:
+          KEYSTORE_BASE64: ${{ secrets.BACKTUNE_KEYSTORE_BASE64 }}
+          STORE_PASSWORD: ${{ secrets.BACKTUNE_STORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.BACKTUNE_KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.BACKTUNE_KEY_PASSWORD }}
+        run: |
+          for name in KEYSTORE_BASE64 STORE_PASSWORD KEY_ALIAS KEY_PASSWORD; do
+            if [ -z "${!name}" ]; then
+              echo "::error::Repository secret BACKTUNE_$name is missing (Settings > Secrets and variables > Actions)."
+              exit 1
+            fi
+          done
+          printf '%s' "$KEYSTORE_BASE64" | tr -d '[:space:]' | base64 --decode > "$RUNNER_TEMP/release.jks"
+          {
+            printf 'storeFile=%s\n' "$RUNNER_TEMP/release.jks"
+            printf 'storePassword=%s\n' "$STORE_PASSWORD"
+            printf 'keyAlias=%s\n' "$KEY_ALIAS"
+            printf 'keyPassword=%s\n' "$KEY_PASSWORD"
+          } > keystore.properties
+
+      - name: Read versionName
+        id: version
+        run: |
+          version=$(sed -n 's/^ *versionName = "\(.*\)".*/\1/p' app/build.gradle.kts)
+          if [ -z "$version" ]; then
+            echo "::error::Could not read versionName from app/build.gradle.kts."
+            exit 1
+          fi
+          if [[ "$GITHUB_REF" == refs/tags/v* && "$GITHUB_REF_NAME" != "v$version" ]]; then
+            echo "::error::Tag $GITHUB_REF_NAME does not match versionName $version in app/build.gradle.kts."
+            exit 1
+          fi
+          echo "name=$version" >> "$GITHUB_OUTPUT"
+
+      - name: Test and build the release APK
+        run: ./gradlew :app:testDebugUnitTest :app:assembleRelease --console=plain
+
+      - name: Check the signature
+        id: apk
+        run: |
+          apk="BackTune-${{ steps.version.outputs.name }}-${GITHUB_SHA::7}.apk"
+          cp app/build/outputs/apk/release/app-release.apk "$apk"
+          apksigner=$(ls -d "$ANDROID_HOME"/build-tools/*/apksigner | sort -V | tail -n 1)
+          "$apksigner" verify --print-certs "$apk" | grep "SHA-256 digest"
+          echo "file=$apk" >> "$GITHUB_OUTPUT"
+
+      - uses: actions/upload-artifact@v5
+        with:
+          name: BackTune-release-apk
+          path: ${{ steps.apk.outputs.file }}
+          retention-days: 30
+          if-no-files-found: error
+
+      - name: Update the latest-main pre-release
+        if: github.ref == 'refs/heads/main'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          APK: ${{ steps.apk.outputs.file }}
+          VERSION: ${{ steps.version.outputs.name }}
+        run: |
+          cp "$APK" BackTune-latest.apk
+          gh release delete latest-main --cleanup-tag --yes || true
+          gh release create latest-main BackTune-latest.apk \
+            --prerelease \
+            --target "$GITHUB_SHA" \
+            --title "Latest build (main)" \
+            --notes "Automatic build of main at ${GITHUB_SHA::7} (versionName $VERSION). Signed with the release key, so it installs over the BackTune app already on the phone."
+
+      - name: Publish the tagged release
+        if: startsWith(github.ref, 'refs/tags/v')
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          APK: ${{ steps.apk.outputs.file }}
+        run: |
+          asset="BackTune-$GITHUB_REF_NAME.apk"
+          cp "$APK" "$asset"
+          if gh release view "$GITHUB_REF_NAME" > /dev/null 2>&1; then
+            gh release upload "$GITHUB_REF_NAME" "$asset" --clobber
+          else
+            gh release create "$GITHUB_REF_NAME" "$asset" --title "BackTune $GITHUB_REF_NAME" --generate-notes
+          fi

@@ -48,6 +48,19 @@ Claude Code on the web (a fresh Linux clone). GitHub `main` is the single source
   downloads all dependencies and takes several minutes.
 - Release signing reads `keystore.properties` at the repo root (see
   `keystore.properties.example`). Without it, release builds fall back to debug signing.
+  Each cloud container makes a new debug key, so a cloud-built release APK will not
+  install over the phone's app; release APKs for the phone come from GitHub Actions.
+- Debug builds are `com.backtune.debug` ("BackTune Debug", versionName `-debug`) and
+  install beside the release app. Static shortcuts hard-code the package, so
+  `app/src/debug/res/xml/shortcuts.xml` copies `app/src/main/res/xml/shortcuts.xml`
+  with only `targetPackage` changed: edit both together. In code, use
+  `BuildConfig.APPLICATION_ID` or `context.packageName`, never `"com.backtune"`.
+- `.github/workflows/release-apk.yml` builds a release APK signed with the real key.
+  Push to `main` (or Run workflow on main) replaces the pre-release `latest-main`
+  (asset `BackTune-latest.apk`); a tag `vX.Y.Z` equal to `versionName` makes a normal
+  Release for the in-app update check. It needs the repo secrets
+  `BACKTUNE_KEYSTORE_BASE64`, `BACKTUNE_STORE_PASSWORD`, `BACKTUNE_KEY_ALIAS` and
+  `BACKTUNE_KEY_PASSWORD`, and fails without them.
 - In-app update check stays off until `backtune.updateRepo=owner/repo` is set in
   `gradle.properties`.
 

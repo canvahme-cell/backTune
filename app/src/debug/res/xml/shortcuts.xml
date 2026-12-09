@@ -1,0 +1,35 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Debug copy of src/main/res/xml/shortcuts.xml: only targetPackage differs
+     (debug is com.backtune.debug). Keep the two files in step. -->
+<shortcuts xmlns:android="http://schemas.android.com/apk/res/android">
+    <shortcut
+        android:shortcutId="search"
+        android:enabled="true"
+        android:icon="@drawable/ic_shortcut_search"
+        android:shortcutShortLabel="@string/shortcut_search">
+        <intent
+            android:action="com.backtune.action.OPEN_SEARCH"
+            android:targetClass="com.backtune.MainActivity"
+            android:targetPackage="com.backtune.debug" />
+    </shortcut>
+    <shortcut
+        android:shortcutId="paste_play"
+        android:enabled="true"
+        android:icon="@drawable/ic_shortcut_paste"
+        android:shortcutShortLabel="@string/shortcut_paste">
+        <intent
+            android:action="com.backtune.action.PASTE_PLAY"
+            android:targetClass="com.backtune.MainActivity"
+            android:targetPackage="com.backtune.debug" />
+    </shortcut>
+    <shortcut
+        android:shortcutId="library"
+        android:enabled="true"
+        android:icon="@drawable/ic_shortcut_library"
+        android:shortcutShortLabel="@string/shortcut_library">
+        <intent
+            android:action="com.backtune.action.OPEN_LIBRARY"
+            android:targetClass="com.backtune.MainActivity"
+            android:targetPackage="com.backtune.debug" />
+    </shortcut>
+</shortcuts>

@@ -49,6 +49,14 @@ android {
     }
 
     buildTypes {
+        // Debug installs beside the release app as "BackTune Debug"
+        // (com.backtune.debug), so testing a build signed with another key
+        // never needs the release app, and its data, removed. Static shortcuts
+        // name the package, so src/debug/res/xml/shortcuts.xml overrides them.
+        debug {
+            applicationIdSuffix = ".debug"
+            versionNameSuffix = "-debug"
+        }
         release {
             signingConfig = releaseSigning
             isMinifyEnabled = true
