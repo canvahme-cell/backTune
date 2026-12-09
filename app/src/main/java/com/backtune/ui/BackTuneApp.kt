@@ -107,12 +107,12 @@ object Routes {
     const val PLAYER = "player"
     const val DIAGNOSTICS = "diagnostics"
     const val CHANNEL = "channel?url={url}"
-    const val VIDEO_PLAYER = "video_player?uri={uri}&title={title}"
+    const val VIDEO_PLAYER = "video_player?uri={uri}&title={title}&source={source}"
 
     fun channelRoute(url: String) = "channel?url=${Uri.encode(url)}"
 
-    fun videoPlayerRoute(uri: String, title: String): String =
-        "video_player?uri=${Uri.encode(uri)}&title=${Uri.encode(title)}"
+    fun videoPlayerRoute(uri: String, title: String, sourceUrl: String): String =
+        "video_player?uri=${Uri.encode(uri)}&title=${Uri.encode(title)}&source=${Uri.encode(sourceUrl)}"
 }
 
 private data class Tab(val route: String, val icon: ImageVector, val label: Int)
@@ -494,8 +494,8 @@ private fun AppNavHost(
                 viewModel = downloadsViewModel,
                 playerViewModel = playerViewModel,
                 onOpenPlayer = openPlayer,
-                onOpenVideoPlayer = { uri, title ->
-                    navController.navigate(Routes.videoPlayerRoute(uri, title))
+                onOpenVideoPlayer = { uri, title, sourceUrl ->
+                    navController.navigate(Routes.videoPlayerRoute(uri, title, sourceUrl))
                 },
             )
         }
@@ -533,11 +533,13 @@ private fun AppNavHost(
             arguments = listOf(
                 navArgument("uri") { type = NavType.StringType; defaultValue = "" },
                 navArgument("title") { type = NavType.StringType; defaultValue = "" },
+                navArgument("source") { type = NavType.StringType; defaultValue = "" },
             ),
         ) { entry ->
             VideoPlayerScreen(
                 videoUri = entry.arguments?.getString("uri").orEmpty(),
                 title = entry.arguments?.getString("title").orEmpty(),
+                sourceUrl = entry.arguments?.getString("source").orEmpty(),
                 onBack = { navController.popBackStack() },
             )
         }

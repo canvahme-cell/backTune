@@ -141,6 +141,7 @@ fun LibraryScreen(
                         onQueue = { actions.queue(viewModel.favoritesAsTracks()[index]) },
                         onAddToPlaylist = { actions.askAddToPlaylist(viewModel.favoritesAsTracks()[index]) },
                         onDownload = { actions.requestDownload(t.sourceUrl) },
+                        sourceUrl = t.sourceUrl,
                     ),
                     modifier = Modifier.padding(horizontal = 12.dp),
                 )

@@ -11,7 +11,9 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -49,6 +51,7 @@ import androidx.compose.material.icons.rounded.Fullscreen
 import androidx.compose.material.icons.rounded.FullscreenExit
 import androidx.compose.material.icons.rounded.GraphicEq
 import androidx.compose.material.icons.rounded.HighQuality
+import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.PictureInPictureAlt
 import androidx.compose.material.icons.rounded.PlayArrow
@@ -63,6 +66,7 @@ import androidx.compose.material.icons.rounded.SkipPrevious
 import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material.icons.rounded.Videocam
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilledIconButton
 import androidx.compose.material3.FilledTonalButton
@@ -131,10 +135,12 @@ import coil.compose.AsyncImage
 import com.backtune.LocalIsInPipMode
 import com.backtune.MainActivity
 import com.backtune.R
+import com.backtune.core.SourceLinks
 import com.backtune.player.EqPreset
 import com.backtune.player.SleepTimerState
 import com.backtune.ui.components.ArtworkBox
 import com.backtune.ui.components.DownloadQualitySheet
+import com.backtune.ui.components.SourceLinkMenuItems
 import com.backtune.ui.theme.extractAmbientColor
 import com.backtune.ui.viewmodels.PlayerViewModel
 import com.backtune.ui.viewmodels.QueueItemUi
@@ -364,6 +370,17 @@ fun PlayerScreen(
                                         tint = if (isDownloaded) MaterialTheme.colorScheme.primary
                                         else MaterialTheme.colorScheme.onBackground,
                                     )
+                                }
+                            }
+                        }
+                        if (SourceLinks.shareable(state.sourceUrl) != null) {
+                            Box {
+                                var linkMenu by remember { mutableStateOf(false) }
+                                IconButton(onClick = { linkMenu = true }) {
+                                    Icon(Icons.Rounded.MoreVert, contentDescription = stringResource(R.string.more_options))
+                                }
+                                DropdownMenu(expanded = linkMenu, onDismissRequest = { linkMenu = false }) {
+                                    SourceLinkMenuItems(state.sourceUrl, state.title, onDismiss = { linkMenu = false })
                                 }
                             }
                         }
@@ -1173,6 +1190,8 @@ private fun AudioToggleRow(
     }
 }
 
+// kotlin.OptIn: this file imports androidx.annotation.OptIn for Media3.
+@kotlin.OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun QueueRow(
     item: QueueItemUi,
@@ -1183,6 +1202,7 @@ private fun QueueRow(
     onMoveDown: () -> Unit,
     onRemove: () -> Unit,
 ) {
+    var linkMenu by remember { mutableStateOf(false) }
     Surface(
         shape = RoundedCornerShape(14.dp),
         color = if (item.isCurrent) MaterialTheme.colorScheme.primaryContainer
@@ -1190,7 +1210,10 @@ private fun QueueRow(
         modifier = Modifier
             .fillMaxWidth()
             .clip(RoundedCornerShape(14.dp))
-            .clickable(onClick = onSelect),
+            .combinedClickable(
+                onClick = onSelect,
+                onLongClick = { if (SourceLinks.shareable(item.sourceUrl) != null) linkMenu = true },
+            ),
     ) {
         Row(
             verticalAlignment = Alignment.CenterVertically,
@@ -1213,6 +1236,11 @@ private fun QueueRow(
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                     )
+                }
+            }
+            Box {
+                DropdownMenu(expanded = linkMenu, onDismissRequest = { linkMenu = false }) {
+                    SourceLinkMenuItems(item.sourceUrl, item.title, onDismiss = { linkMenu = false })
                 }
             }
             if (item.isCurrent) {

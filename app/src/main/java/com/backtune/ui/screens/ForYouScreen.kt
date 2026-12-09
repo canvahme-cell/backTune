@@ -133,6 +133,7 @@ fun ForYouScreen(
                                 onQueue = { actions.queue(track) },
                                 onAddToPlaylist = { actions.askAddToPlaylist(track) },
                                 onDownload = { actions.requestDownload(item.url) },
+                                sourceUrl = item.url,
                             ),
                             modifier = Modifier.padding(horizontal = 12.dp),
                         )

@@ -165,6 +165,7 @@ fun FeedScreen(
                                     onOpenChannel = {
                                         subscriptions.firstOrNull { it.channelId == item.channelId }?.let { onOpenChannel(it.url) }
                                     },
+                                    sourceUrl = item.videoUrl,
                                 ),
                                 modifier = Modifier.padding(horizontal = 12.dp),
                             )

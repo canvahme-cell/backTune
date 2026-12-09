@@ -69,6 +69,8 @@ class VideoMenu(
     val onAddToPlaylist: (() -> Unit)? = null,
     val onDownload: (() -> Unit)? = null,
     val onOpenChannel: (() -> Unit)? = null,
+    /** The item's original web link: adds Copy link / Share link. */
+    val sourceUrl: String? = null,
 )
 
 /** 16:9 thumbnail with a duration badge. */
@@ -218,6 +220,7 @@ fun VideoRow(
                         onClick = { menuExpanded = false; action() },
                     )
                 }
+                SourceLinkMenuItems(menu.sourceUrl, title, onDismiss = { menuExpanded = false })
             }
         }
     }

@@ -4,6 +4,8 @@ import android.content.Intent
 import android.net.Uri
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -78,8 +80,10 @@ import androidx.compose.ui.unit.dp
 import com.backtune.ui.components.bottomOverlayPadding
 import com.backtune.R
 import com.backtune.data.model.DownloadEntity
+import com.backtune.core.SourceLinks
 import com.backtune.data.model.DownloadStatus
 import com.backtune.ui.components.ArtworkBox
+import com.backtune.ui.components.SourceLinkMenuItems
 import com.backtune.ui.viewmodels.DownloadsViewModel
 import com.backtune.ui.viewmodels.OfflineFilter
 import com.backtune.ui.viewmodels.PlayerViewModel
@@ -92,7 +96,7 @@ fun OfflineScreen(
     viewModel: DownloadsViewModel,
     playerViewModel: PlayerViewModel,
     onOpenPlayer: () -> Unit,
-    onOpenVideoPlayer: (uri: String, title: String) -> Unit,
+    onOpenVideoPlayer: (uri: String, title: String, sourceUrl: String) -> Unit,
 ) {
     val completed by viewModel.filteredCompleted.collectAsState()
     val active by viewModel.activeDownloads.collectAsState()
@@ -310,7 +314,7 @@ fun OfflineScreen(
                             } else {
                                 item.fileUri?.let { uri ->
                                     playerViewModel.pauseForVideo()
-                                    onOpenVideoPlayer(uri, item.title)
+                                    onOpenVideoPlayer(uri, item.title, item.sourceUrl)
                                 }
                             }
                         },
@@ -347,17 +351,26 @@ fun OfflineScreen(
     }
 }
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun ActiveDownloadCard(
     item: DownloadEntity,
     onCancelOrDelete: () -> Unit,
 ) {
     val isFailed = item.status == DownloadStatus.FAILED
+    var linkMenu by remember { mutableStateOf(false) }
     Surface(
         shape = RoundedCornerShape(16.dp),
         color = if (isFailed) MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.45f)
         else MaterialTheme.colorScheme.surfaceContainerLow,
-        modifier = Modifier.fillMaxWidth(),
+        // Long-press for the source link, e.g. to try a failed download elsewhere.
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(16.dp))
+            .combinedClickable(
+                onClick = {},
+                onLongClick = { if (SourceLinks.shareable(item.sourceUrl) != null) linkMenu = true },
+            ),
     ) {
         Column {
             Row(
@@ -387,6 +400,11 @@ private fun ActiveDownloadCard(
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                     )
+                }
+                Box {
+                    DropdownMenu(expanded = linkMenu, onDismissRequest = { linkMenu = false }) {
+                        SourceLinkMenuItems(item.sourceUrl, item.title, onDismiss = { linkMenu = false })
+                    }
                 }
                 IconButton(onClick = onCancelOrDelete) {
                     Icon(Icons.Rounded.Close, contentDescription = stringResource(R.string.cancel))
@@ -524,6 +542,8 @@ private fun OfflineMediaRow(
                         },
                     )
                 }
+                // The original link stays even when the downloaded file is missing.
+                SourceLinkMenuItems(item.sourceUrl, item.title, onDismiss = { menuExpanded = false })
                 DropdownMenuItem(
                     text = { Text(stringResource(R.string.delete_file), color = MaterialTheme.colorScheme.error) },
                     leadingIcon = {

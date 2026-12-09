@@ -3,7 +3,9 @@ package com.backtune.ui.screens
 import com.backtune.R
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -75,6 +77,8 @@ import com.backtune.ui.components.bottomOverlayPadding
 import com.backtune.data.model.PlaylistSummary
 import com.backtune.data.model.TrackEntity
 import com.backtune.ui.components.ArtworkBox
+import com.backtune.ui.components.SourceLinkMenuItems
+import com.backtune.core.SourceLinks
 import com.backtune.ui.viewmodels.PlayerViewModel
 import com.backtune.ui.viewmodels.PlaylistsViewModel
 import kotlinx.coroutines.launch
@@ -393,6 +397,7 @@ private fun PlaylistCard(
     }
 }
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun PlaylistTrackRow(
     track: TrackEntity,
@@ -403,12 +408,16 @@ private fun PlaylistTrackRow(
     onMoveDown: () -> Unit,
     onRemove: () -> Unit,
 ) {
+    var linkMenu by remember { mutableStateOf(false) }
     Row(
         verticalAlignment = Alignment.CenterVertically,
         modifier = Modifier
             .fillMaxWidth()
             .clip(RoundedCornerShape(12.dp))
-            .clickable(onClick = onPlay)
+            .combinedClickable(
+                onClick = onPlay,
+                onLongClick = { if (SourceLinks.shareable(track.sourceUrl) != null) linkMenu = true },
+            )
             .padding(horizontal = 4.dp, vertical = 8.dp),
     ) {
         ArtworkBox(track.thumbnailUrl, size = 46.dp)
@@ -427,6 +436,11 @@ private fun PlaylistTrackRow(
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
+        }
+        Box {
+            DropdownMenu(expanded = linkMenu, onDismissRequest = { linkMenu = false }) {
+                SourceLinkMenuItems(track.sourceUrl, track.title, onDismiss = { linkMenu = false })
+            }
         }
         IconButton(onClick = onMoveUp, enabled = canMoveUp, modifier = Modifier.size(32.dp)) {
             Icon(Icons.Rounded.ArrowUpward, contentDescription = stringResource(R.string.move_up), modifier = Modifier.size(18.dp))

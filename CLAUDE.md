@@ -57,8 +57,10 @@ Claude Code on the web (a fresh Linux clone). GitHub `main` is the single source
   `BuildConfig.APPLICATION_ID` or `context.packageName`, never `"com.backtune"`.
 - `.github/workflows/release-apk.yml` builds a release APK signed with the real key.
   Push to `main` (or Run workflow on main) replaces the pre-release `latest-main`
-  (asset `BackTune-latest.apk`); a tag `vX.Y.Z` equal to `versionName` makes a normal
-  Release for the in-app update check. It needs the repo secrets
+  (asset `BackTune-latest.apk`); a push to a `claude/**` branch replaces `latest-test`
+  (asset `BackTune-test.apk`), so the user can try a web session's change on the phone
+  before merging; a tag `vX.Y.Z` equal to `versionName` makes a normal Release for the
+  in-app update check. It needs the repo secrets
   `BACKTUNE_KEYSTORE_BASE64`, `BACKTUNE_STORE_PASSWORD`, `BACKTUNE_KEY_ALIAS` and
   `BACKTUNE_KEY_PASSWORD`, and fails without them.
 - In-app update check stays off until `backtune.updateRepo=owner/repo` is set in
@@ -77,6 +79,10 @@ Claude Code on the web (a fresh Linux clone). GitHub `main` is the single source
 - Room DB is at version 4 (subscriptions, feed_items, search_history); schemas live in
   `app/schemas`. Add a migration for any schema change.
 - Strings exist in English and Bengali (`values-bn`); add both.
+- Every item keeps its original web link as `sourceUrl` (tracks, downloads, queue
+  items). Any menu that shows an item should include
+  `SourceLinkMenuItems(sourceUrl, title, onDismiss)` (Copy link / Share link); it hides
+  itself for non-web links. Pure link logic lives in `core/SourceLinks.kt`.
 
 ## Device-test status (as of 2026-11-26, vivo Android 16, release build)
 
