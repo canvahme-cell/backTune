@@ -1,0 +1,36 @@
+# ---- Secrets: never commit ----
+keystore.properties
+*.jks
+*.keystore
+Confid/
+
+# ---- Machine-specific ----
+# Each machine has its own Android SDK path (laptop: Windows path, cloud: Linux path).
+local.properties
+.idea/
+*.iml
+.DS_Store
+Thumbs.db
+
+# ---- Build output and caches ----
+build/
+.gradle/
+.kotlin/
+.cxx/
+.externalNativeBuild/
+captures/
+*.log
+
+# ---- Local-only Gradle copy (the wrapper uses the official download URL) ----
+.gradle-dist/
+
+# ---- Release binaries (attach APKs to a GitHub Release instead) ----
+release/
+*.apk
+*.aab
+
+# ---- Old pre-git source backup (git history replaces it) ----
+.backup/
+
+# ---- Claude Code: personal settings stay on each machine ----
+.claude/settings.local.json

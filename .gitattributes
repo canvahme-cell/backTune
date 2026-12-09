@@ -1,0 +1,26 @@
+# The repo always stores text with LF line endings, so the Windows laptop
+# (CRLF on disk) and Claude Code on the web (Linux, LF) never produce
+# whole-file "every line changed" diffs or conflicts.
+* text=auto
+
+# Scripts must keep the line endings their shell expects on every machine.
+gradlew text eol=lf
+*.sh    text eol=lf
+*.bat   text eol=crlf
+*.cmd   text eol=crlf
+
+# Binary files: never convert or merge line by line.
+*.jar      binary
+*.png      binary
+*.jpg      binary
+*.jpeg     binary
+*.webp     binary
+*.gif      binary
+*.ico      binary
+*.ttf      binary
+*.otf      binary
+*.zip      binary
+*.apk      binary
+*.aab      binary
+*.jks      binary
+*.keystore binary

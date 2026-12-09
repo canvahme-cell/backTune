@@ -1,0 +1,66 @@
+# BackTune
+
+Android music player (Kotlin, Jetpack Compose, Hilt, Media3, Room) that plays audio
+from YouTube through NewPipe Extractor. Package `com.backtune`, minSdk 29, target 35,
+version 0.2.0 (versionCode 2). The user writes in Bengali; reply in Bengali.
+
+## Working from two places without conflicts
+
+This repo is worked on from the user's Windows laptop (Claude Code desktop) and from
+Claude Code on the web (a fresh Linux clone). GitHub `main` is the single source of truth.
+
+1. **Session start.** The SessionStart hook `.claude/hooks/sync-main.sh` fetches GitHub,
+   fast-forwards `main` when it safely can, and prints `[sync]` lines. If it warns that
+   `main` diverged, or lists branches not merged into `main`, tell the user before
+   editing anything.
+2. **Laptop.** Work on `main`. When a task is finished and checked, commit and push it
+   to `origin main` unless the user says not to, so the web always starts from the
+   latest work. If the push is rejected, `git pull --rebase origin main`, re-run the
+   checks, then push. Never force-push `main`.
+3. **Web.** Claude Code on the web works on its own `claude/...` branch. When the task is
+   done, push that branch and open a pull request into `main`. The user merges it on
+   GitHub, and the next laptop session pulls it in automatically.
+4. **One place at a time.** Don't work on the same task in both places at once. Finish
+   and push (or merge) in one place before switching to the other.
+5. **Never commit** `keystore.properties`, `*.jks`, `local.properties`, `Confid/`, build
+   output or APKs (`.gitignore` covers them). Line endings are handled by
+   `.gitattributes` (repo stores LF); don't convert files by hand.
+
+## Build
+
+- Command: `./gradlew :app:assembleDebug :app:testDebugUnitTest --console=plain`.
+  Debug APK: `app/build/outputs/apk/debug/app-debug.apk`.
+- The SDK path comes from `local.properties` (`sdk.dir`, forward slashes on Windows:
+  backslashes are read as escapes and break `SdkLocator`). Each machine has its own;
+  it is not in git.
+- Laptop: JDK 17. Downloading Gradle from services.gradle.org fails there with an SSL
+  error, so the wrapper uses a Gradle 8.11.1 copy already placed in the local wrapper
+  cache. On an 8 GB machine, stop stale Gradle/Kotlin daemons before long builds.
+- Web: the cloud container has no Android SDK unless one is installed, so an APK build
+  may not be possible there. Say so instead of claiming the build passed.
+- Release signing reads `keystore.properties` at the repo root (see
+  `keystore.properties.example`). Without it, release builds fall back to debug signing.
+- In-app update check stays off until `backtune.updateRepo=owner/repo` is set in
+  `gradle.properties`.
+
+## Code notes
+
+- Extraction sits behind `com.backtune.extraction.StreamExtractor` (Hilt binds it to
+  `NewPipeStreamExtractor`); Facebook is a stub. NewPipe Extractor is pinned at
+  `v0.27.1` from JitPack: bump it when YouTube extraction breaks.
+- Don't guess NewPipe APIs. Confirm a symbol exists (javap the jar) before using it.
+  Known pitfalls: `Response` takes 5 args `(code, message, headers, body, url)`;
+  `Request` has no `contentType()`; `Stream` has no `getSize()`/`getDuration()` (use
+  `StreamInfo.duration`); thumbnails are `List<Image>` (`.url`).
+- Extractor failures log under tag `BackTune/Extractor`.
+- Room DB is at version 4 (subscriptions, feed_items, search_history); schemas live in
+  `app/schemas`. Add a migration for any schema change.
+- Strings exist in English and Bengali (`values-bn`); add both.
+
+## Device-test status (as of 2026-11-26, vivo Android 16, release build)
+
+Tested: launch, DB 3→4 upgrade, Home shelves, dynamic color, Explore search and filters,
+playback, synced lyrics, channel pages, queue restore, Subscriptions and Library.
+Not yet tested on a device: Android Auto, widget, Quick Settings tile, shortcuts,
+notification Favorite button, SponsorBlock, normalize, smooth transitions, subscription
+import/feed worker, language switch, update check. Don't assume these work.
