@@ -1,4 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
+<!-- src/debug/res/xml/shortcuts.xml copies this for the debug build (only
+     targetPackage differs). Keep the two files in step. -->
 <shortcuts xmlns:android="http://schemas.android.com/apk/res/android">
     <shortcut
         android:shortcutId="search"

@@ -39,6 +39,7 @@ import androidx.glance.text.TextStyle
 import coil.imageLoader
 import coil.request.ImageRequest
 import coil.request.SuccessResult
+import com.backtune.BuildConfig
 import com.backtune.MainActivity
 import com.backtune.R
 import com.backtune.player.ActivePlayerHolder
@@ -103,7 +104,7 @@ class NowPlayingWidget : GlanceAppWidget() {
     @Composable
     private fun WidgetContent(state: NowPlayingSnapshot) {
         val openApp = actionStartActivity(
-            Intent().setClassName("com.backtune", MainActivity::class.java.name)
+            Intent().setClassName(BuildConfig.APPLICATION_ID, MainActivity::class.java.name)
                 .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
         )
         Row(
