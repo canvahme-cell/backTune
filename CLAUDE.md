@@ -17,9 +17,11 @@ Claude Code on the web (a fresh Linux clone). GitHub `main` is the single source
    to `origin main` unless the user says not to, so the web always starts from the
    latest work. If the push is rejected, `git pull --rebase origin main`, re-run the
    checks, then push. Never force-push `main`.
-3. **Web.** Claude Code on the web works on its own `claude/...` branch. When the task is
-   done, push that branch and open a pull request into `main`. The user merges it on
-   GitHub, and the next laptop session pulls it in automatically.
+3. **Web.** Claude Code on the web works on its own branch (usually `claude/...`). When
+   the task is done, push that branch and ask the user to open a pull request with the
+   session's **Create PR** button (`gh pr` is blocked in the cloud, as GraphQL calls are
+   refused). The user merges it on GitHub, and the next laptop session pulls it in
+   automatically.
 4. **One place at a time.** Don't work on the same task in both places at once. Finish
    and push (or merge) in one place before switching to the other.
 5. **Never commit** `keystore.properties`, `*.jks`, `local.properties`, `Confid/`, build
@@ -36,8 +38,14 @@ Claude Code on the web (a fresh Linux clone). GitHub `main` is the single source
 - Laptop: JDK 17. Downloading Gradle from services.gradle.org fails there with an SSL
   error, so the wrapper uses a Gradle 8.11.1 copy already placed in the local wrapper
   cache. On an 8 GB machine, stop stale Gradle/Kotlin daemons before long builds.
-- Web: the cloud container has no Android SDK unless one is installed, so an APK build
-  may not be possible there. Say so instead of claiming the build passed.
+- Web: the cloud image (Ubuntu 24.04, OpenJDK 21) has no Android SDK. The SessionStart
+  hook `.claude/hooks/cloud-android-sdk.sh` installs `platform-tools`,
+  `platforms;android-35` and `build-tools;34.0.0` into `~/android-sdk`, writes `local.properties` and exports
+  `ANDROID_HOME`; it does nothing on the laptop. It needs the environment's network
+  access to allow `dl.google.com` and `jitpack.io` (neither is on the default list).
+  If the hook prints a failure, or dependencies fail to download, say so instead of
+  claiming the build passed. Each cloud session starts fresh, so the first build there
+  downloads all dependencies and takes several minutes.
 - Release signing reads `keystore.properties` at the repo root (see
   `keystore.properties.example`). Without it, release builds fall back to debug signing.
 - In-app update check stays off until `backtune.updateRepo=owner/repo` is set in

@@ -9,6 +9,12 @@
             "command": "bash \"$CLAUDE_PROJECT_DIR/.claude/hooks/sync-main.sh\"",
             "timeout": 60,
             "statusMessage": "Syncing with GitHub"
+          },
+          {
+            "type": "command",
+            "command": "bash \"$CLAUDE_PROJECT_DIR/.claude/hooks/cloud-android-sdk.sh\"",
+            "timeout": 600,
+            "statusMessage": "Preparing Android SDK"
           }
         ]
       }
