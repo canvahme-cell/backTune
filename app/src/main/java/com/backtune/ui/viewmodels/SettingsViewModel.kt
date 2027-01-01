@@ -33,6 +33,8 @@ class SettingsViewModel @Inject constructor(
     private val backupManager: BackupManager,
     private val dispatchers: DispatcherProvider,
     private val streamCache: StreamCache,
+    private val autoBackup: com.backtune.data.AutoBackup,
+    private val contentFilter: com.backtune.data.ContentFilter,
     private val subscriptionDao: com.backtune.data.db.SubscriptionDao,
 ) : ViewModel() {
 
@@ -110,6 +112,56 @@ class SettingsViewModel @Inject constructor(
     fun setCheckForUpdates(enabled: Boolean) = settingsManager.setCheckForUpdates(enabled)
     fun setFeedNotifications(enabled: Boolean) = settingsManager.setFeedNotifications(enabled)
 
+    fun setCrossfadeSeconds(seconds: Int) = settingsManager.setCrossfadeSeconds(seconds)
+
+    // ---- Prayer times ----
+    fun setPrayerPause(enabled: Boolean) = settingsManager.setPrayerPause(enabled)
+    fun setPrayerHanafiAsr(enabled: Boolean) = settingsManager.setPrayerHanafiAsr(enabled)
+    fun setPrayerOffset(minutes: Int) = settingsManager.setPrayerOffsetMinutes(minutes.coerceIn(-15, 15))
+    fun setPrayerPlace(name: String, latitude: Double, longitude: Double) =
+        settingsManager.setPrayerPlace(name, latitude, longitude)
+
+    /** Uses the phone's last known rough location. Call only with permission granted. */
+    @android.annotation.SuppressLint("MissingPermission")
+    fun useMyLocation() {
+        val manager = context.getSystemService(android.location.LocationManager::class.java)
+        val name = context.getString(R.string.prayer_my_location)
+        val last = runCatching {
+            manager.getProviders(true).mapNotNull { manager.getLastKnownLocation(it) }.maxByOrNull { it.time }
+        }.getOrNull()
+        if (last != null) {
+            setPrayerPlace(name, last.latitude, last.longitude)
+            return
+        }
+        val provider = android.location.LocationManager.NETWORK_PROVIDER
+        if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.R && manager.isProviderEnabled(provider)) {
+            manager.getCurrentLocation(provider, null, context.mainExecutor) { loc ->
+                if (loc != null) setPrayerPlace(name, loc.latitude, loc.longitude)
+                else _backupMessage.value = context.getString(R.string.prayer_location_failed)
+            }
+        } else {
+            _backupMessage.value = context.getString(R.string.prayer_location_failed)
+        }
+    }
+
+    // ---- Automatic backup ----
+    fun setAutoBackupDays(days: Int) = autoBackup.setInterval(days)
+
+    fun backupNow() {
+        viewModelScope.launch {
+            _backupMessage.value = context.getString(
+                if (autoBackup.runNow().isSuccess) R.string.auto_backup_done else R.string.auto_backup_failed
+            )
+        }
+    }
+
+    // ---- Blocked channels and videos ----
+    val blocked = contentFilter.blocked
+
+    fun unblock(key: String) {
+        viewModelScope.launch { contentFilter.unblock(key) }
+    }
+
     // ---- Explore keywords ----
     private fun keywords() = settingsManager.settings.value.exploreKeywords
 
@@ -149,7 +201,7 @@ class SettingsViewModel @Inject constructor(
         viewModelScope.launch {
             backupManager.exportToUri(uri)
                 .onSuccess { stats ->
-                    _backupMessage.value = context.getString(R.string.backup_exported, stats.tracksImported, stats.playlistsImported)
+                    _backupMessage.value = context.getString(R.string.backup_exported, stats.tracksImported, stats.playlistsImported, stats.subscriptionsImported)
                 }
                 .onFailure { err ->
                     _backupMessage.value = context.getString(R.string.backup_export_failed, err.message.orEmpty())
@@ -161,7 +213,7 @@ class SettingsViewModel @Inject constructor(
         viewModelScope.launch {
             backupManager.importFromUri(uri)
                 .onSuccess { stats ->
-                    _backupMessage.value = context.getString(R.string.backup_restored, stats.tracksImported, stats.playlistsImported)
+                    _backupMessage.value = context.getString(R.string.backup_restored, stats.tracksImported, stats.playlistsImported, stats.subscriptionsImported)
                 }
                 .onFailure { err ->
                     _backupMessage.value = context.getString(R.string.backup_restore_failed, err.message.orEmpty())

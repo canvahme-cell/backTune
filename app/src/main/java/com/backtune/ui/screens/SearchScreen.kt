@@ -1,5 +1,7 @@
 package com.backtune.ui.screens
 
+import com.backtune.ui.components.VoiceSearchButton
+import com.backtune.data.ContentFilter
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
@@ -122,6 +124,12 @@ fun SearchScreen(
                     IconButton(onClick = { viewModel.onQueryChange("") }) {
                         Icon(Icons.Rounded.Close, contentDescription = stringResource(R.string.clear), modifier = Modifier.size(18.dp))
                     }
+                } else {
+                    VoiceSearchButton(
+                        bengaliFirst = viewModel.voiceBengali,
+                        onLanguage = viewModel::setVoiceBengali,
+                        onResult = ::submit,
+                    )
                 }
             },
             singleLine = true,
@@ -322,6 +330,10 @@ private fun ExploreContent(
             last >= listState.layoutInfo.totalItemsCount - 5
         }
     }
+    val blocked by actions.blockedKeys.collectAsState()
+    val visible = remember(explore.items, blocked) {
+        explore.items.filter { ContentFilter.allows(blocked, it.url, it.author) }
+    }
     LaunchedEffect(nearEnd, explore.canLoadMore, explore.items.size) { if (nearEnd && explore.canLoadMore) onLoadMore() }
 
     Column(Modifier.fillMaxSize()) {
@@ -356,8 +368,8 @@ private fun ExploreContent(
                 modifier = Modifier.fillMaxSize(),
                 contentPadding = listBottomPadding(),
             ) {
-                items(explore.items, key = { it.url }) { item ->
-                    BrowseItemRow(item, busyUrl, completed, actions, onOpenChannel)
+                items(visible, key = { it.url }) { item ->
+                    BrowseItemRow(item, busyUrl, completed, actions, onOpenChannel, suggested = true)
                 }
                 if (explore.isLoadingMore) item { LoadingMore() }
             }
@@ -373,6 +385,8 @@ fun BrowseItemRow(
     completed: Map<String, Set<String>>,
     actions: VideoActionsViewModel,
     onOpenChannel: (String) -> Unit,
+    /** Picked for the user rather than searched for: offer to hide it. */
+    suggested: Boolean = false,
 ) {
     when (item.kind) {
         ContentKind.VIDEO -> {
@@ -385,12 +399,15 @@ fun BrowseItemRow(
                 onClick = { actions.play(track) },
                 isBusy = busyUrl == item.url,
                 isDownloaded = completed[item.url]?.isNotEmpty() == true,
+                isLive = item.isLive,
                 menu = VideoMenu(
                     onPlayNext = { actions.playNext(track) },
                     onQueue = { actions.queue(track) },
                     onAddToPlaylist = { actions.askAddToPlaylist(track) },
                     onDownload = { actions.requestDownload(item.url) },
                     sourceUrl = item.url,
+                    onNotInterested = if (suggested) ({ actions.notInterested(item.url, item.title) }) else null,
+                    onBlockChannel = if (suggested && item.author.isNotBlank()) ({ actions.blockChannel(item.author) }) else null,
                 ),
                 modifier = Modifier.padding(horizontal = 12.dp),
             )

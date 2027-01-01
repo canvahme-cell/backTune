@@ -134,6 +134,8 @@ fun ForYouScreen(
                                 onAddToPlaylist = { actions.askAddToPlaylist(track) },
                                 onDownload = { actions.requestDownload(item.url) },
                                 sourceUrl = item.url,
+                                onNotInterested = { actions.notInterested(item.url, item.title) },
+                                onBlockChannel = if (item.author.isNotBlank()) ({ actions.blockChannel(item.author) }) else null,
                             ),
                             modifier = Modifier.padding(horizontal = 12.dp),
                         )

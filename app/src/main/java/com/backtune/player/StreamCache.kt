@@ -41,6 +41,7 @@ class StreamCache @Inject constructor(
 
     companion object {
         const val DIR_NAME = "exo_stream_cache"
+        const val KEY_PREFIX = "bt:"
         const val MAX_BYTES = 400L * 1024 * 1024
 
         /**
@@ -52,7 +53,7 @@ class StreamCache @Inject constructor(
                 .split('&')
                 .firstOrNull { it.startsWith("itag=") }
                 ?.substringAfter('=')
-            return "bt:$sourceUrl#${itag ?: "default"}"
+            return "$KEY_PREFIX$sourceUrl#${itag ?: "default"}"
         }
     }
 }

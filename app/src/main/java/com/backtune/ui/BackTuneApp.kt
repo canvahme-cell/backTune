@@ -1,5 +1,18 @@
 package com.backtune.ui
 
+import com.backtune.ui.viewmodels.StorageViewModel
+import com.backtune.ui.viewmodels.StatsViewModel
+import com.backtune.ui.viewmodels.SmartListViewModel
+import com.backtune.ui.viewmodels.LocalMusicViewModel
+import com.backtune.ui.viewmodels.BookmarksViewModel
+import com.backtune.ui.viewmodels.AlarmViewModel
+import com.backtune.ui.screens.StorageScreen
+import com.backtune.ui.screens.StatsScreen
+import com.backtune.ui.screens.SmartListScreen
+import com.backtune.ui.screens.LocalMusicScreen
+import com.backtune.ui.screens.CarModeScreen
+import com.backtune.ui.screens.BookmarksScreen
+import com.backtune.ui.screens.AlarmScreen
 import android.content.Intent
 import android.net.Uri
 import androidx.compose.animation.AnimatedVisibility
@@ -104,6 +117,15 @@ object Routes {
     const val SETTINGS = "settings"
     const val ABOUT = "about"
     const val FOR_YOU = "for_you"
+    const val BOOKMARKS = "bookmarks"
+    const val STATS = "stats"
+    const val STORAGE = "storage"
+    const val LOCAL = "local_music"
+    const val ALARM = "alarm"
+    const val CAR = "car"
+    const val SMART = "smart?list={list}"
+
+    fun smartRoute(list: String) = "smart?list=$list"
     const val PLAYER = "player"
     const val DIAGNOSTICS = "diagnostics"
     const val CHANNEL = "channel?url={url}"
@@ -130,7 +152,10 @@ private fun tabFor(route: String?): String? = when {
     route == Routes.HOME || route == Routes.FOR_YOU -> Routes.HOME
     route == Routes.SEARCH || route.startsWith("channel") -> Routes.SEARCH
     route == Routes.FEED -> Routes.FEED
-    route in setOf(Routes.LIBRARY, Routes.PLAYLISTS, Routes.OFFLINE, Routes.SETTINGS, Routes.ABOUT) -> Routes.LIBRARY
+    route in setOf(
+        Routes.LIBRARY, Routes.PLAYLISTS, Routes.OFFLINE, Routes.SETTINGS, Routes.ABOUT,
+        Routes.BOOKMARKS, Routes.STATS, Routes.STORAGE, Routes.LOCAL, Routes.ALARM, Routes.SMART,
+    ) -> Routes.LIBRARY
     else -> null
 }
 
@@ -241,6 +266,7 @@ fun BackTuneApp(
     val showBar = currentTab != null
     val showMiniPlayer = hasMedia &&
         currentRoute != Routes.PLAYER &&
+        currentRoute != Routes.CAR &&
         currentRoute?.startsWith("video_player") != true
 
     Row(Modifier.fillMaxSize()) {
@@ -469,7 +495,39 @@ private fun AppNavHost(
                 onOpenDownloads = { navController.navigate(Routes.OFFLINE) },
                 onOpenSubscriptions = { navigateTab(Routes.FEED) },
                 onOpenSettings = { navController.navigate(Routes.SETTINGS) },
+                onOpenRoute = { navController.navigate(it) },
             )
+        }
+        composable(Routes.BOOKMARKS) {
+            BookmarksScreen(
+                viewModel = hiltViewModel<BookmarksViewModel>(),
+                onPlayAt = { track, position ->
+                    playerViewModel.playAt(track, position)
+                    openPlayer()
+                },
+                onBack = { navController.popBackStack() },
+            )
+        }
+        composable(Routes.STATS) {
+            StatsScreen(hiltViewModel<StatsViewModel>(), actions, onBack = { navController.popBackStack() })
+        }
+        composable(Routes.STORAGE) {
+            StorageScreen(hiltViewModel<StorageViewModel>(), onBack = { navController.popBackStack() })
+        }
+        composable(Routes.LOCAL) {
+            LocalMusicScreen(hiltViewModel<LocalMusicViewModel>(), actions, currentMediaId, onBack = { navController.popBackStack() })
+        }
+        composable(Routes.ALARM) {
+            AlarmScreen(hiltViewModel<AlarmViewModel>(), onBack = { navController.popBackStack() })
+        }
+        composable(Routes.CAR) {
+            CarModeScreen(playerViewModel, onClose = { navController.popBackStack() })
+        }
+        composable(
+            route = Routes.SMART,
+            arguments = listOf(navArgument("list") { type = NavType.StringType; defaultValue = "" }),
+        ) {
+            SmartListScreen(hiltViewModel<SmartListViewModel>(), actions, currentMediaId, onBack = { navController.popBackStack() })
         }
         composable(
             route = Routes.CHANNEL,
@@ -486,6 +544,7 @@ private fun AppNavHost(
             PlaylistsScreen(
                 viewModel = playlistsViewModel,
                 playerViewModel = playerViewModel,
+                actions = actions,
                 onOpenPlayer = openPlayer,
             )
         }
@@ -519,6 +578,10 @@ private fun AppNavHost(
                     navController.popBackStack()
                     openChannel(url)
                 },
+                onOpenCarMode = { navController.navigate(Routes.CAR) },
+                onOpenAlarm = { navController.navigate(Routes.ALARM) },
+                onNotInterested = actions::notInterested,
+                onBlockChannel = actions::blockChannel,
             )
         }
         composable(Routes.DIAGNOSTICS) {

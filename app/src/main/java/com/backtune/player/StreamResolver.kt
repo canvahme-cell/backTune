@@ -89,10 +89,17 @@ class StreamResolver @Inject constructor(
         /** Player error code for a queue item whose stream can't be resolved at all. */
         const val ERROR_CODE_UNRESOLVABLE = PlaybackException.CUSTOM_ERROR_CODE_BASE + 1
 
+        /** The item was queued as a normal track but is a live stream, or the other way round. */
+        const val ERROR_CODE_WRONG_KIND = PlaybackException.CUSTOM_ERROR_CODE_BASE + 2
+
+        /** HLS, the only form YouTube offers for live streams. */
+        const val LIVE_MIME = "application/x-mpegURL"
+
         const val LAZY_SCHEME = "backtune"
         private const val LAZY_HOST = "stream"
         private const val PARAM_SOURCE = "src"
         private const val PARAM_HINT = "hint"
+        private const val PARAM_LIVE = "live"
 
         fun bestAudio(media: ExtractedMedia): AudioStreamInfo? =
             media.audioStreams.maxByOrNull { it.bitrate }
@@ -109,15 +116,18 @@ class StreamResolver @Inject constructor(
         }
 
         /** A `backtune://stream?src=…&hint=…` URI; `hint` is a cached stream URL, if any. */
-        fun lazyUri(sourceUrl: String, hintStreamUrl: String?): Uri =
+        fun lazyUri(sourceUrl: String, hintStreamUrl: String?, live: Boolean = false): Uri =
             Uri.Builder()
                 .scheme(LAZY_SCHEME)
                 .authority(LAZY_HOST)
                 .appendQueryParameter(PARAM_SOURCE, sourceUrl)
+                .apply { if (live) appendQueryParameter(PARAM_LIVE, "1") }
                 .apply { if (!hintStreamUrl.isNullOrBlank()) appendQueryParameter(PARAM_HINT, hintStreamUrl) }
                 .build()
 
         fun isLazyUri(uri: Uri): Boolean = uri.scheme == LAZY_SCHEME && uri.authority == LAZY_HOST
+
+        fun isLiveUri(uri: Uri): Boolean = uri.getQueryParameter(PARAM_LIVE) == "1"
 
         fun sourceOf(uri: Uri): String? = uri.getQueryParameter(PARAM_SOURCE)
 

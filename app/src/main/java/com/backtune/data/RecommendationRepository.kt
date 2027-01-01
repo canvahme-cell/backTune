@@ -31,6 +31,7 @@ class RecommendationRepository @Inject constructor(
     private val streamResolver: StreamResolver,
     private val browser: com.backtune.extraction.newpipe.YouTubeBrowser,
     private val settingsManager: AppSettingsManager,
+    private val contentFilter: ContentFilter,
 ) {
     private val _items = MutableStateFlow<List<SearchResultItem>>(emptyList())
     val items: StateFlow<List<SearchResultItem>> = _items.asStateFlow()
@@ -84,6 +85,12 @@ class RecommendationRepository @Inject constructor(
         false
     }
 
+    /** Drops newly blocked items from the list already on screen. */
+    suspend fun removeBlocked() {
+        val blocked = contentFilter.currentKeys()
+        mutex.withLock { _items.value = _items.value.filter { ContentFilter.allows(blocked, it.url, it.author) } }
+    }
+
     /** A few top results for the user's Explore keywords. */
     private suspend fun keywordStarters(): List<SearchResultItem> {
         val keywords = settingsManager.settings.value.exploreKeywords.take(3)
@@ -97,7 +104,8 @@ class RecommendationRepository @Inject constructor(
                 }
             }.awaitAll()
         }
-        val added = interleave(lists).filter { seen.add(it.url) }
+        val blocked = contentFilter.currentKeys()
+        val added = interleave(lists).filter { ContentFilter.allows(blocked, it.url, it.author) && seen.add(it.url) }
         frontier.addAll(added.map { it.url })
         return added
     }
@@ -109,7 +117,8 @@ class RecommendationRepository @Inject constructor(
                 async { (streamResolver.getMedia(url) as? AppResult.Success)?.value?.related.orEmpty() }
             }.awaitAll()
         }
-        val added = interleave(perSeed).filter { seen.add(it.url) }
+        val blocked = contentFilter.currentKeys()
+        val added = interleave(perSeed).filter { ContentFilter.allows(blocked, it.url, it.author) && seen.add(it.url) }
         frontier.addAll(added.map { it.url })
         return added
     }

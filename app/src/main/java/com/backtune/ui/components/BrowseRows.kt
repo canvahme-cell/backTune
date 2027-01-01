@@ -1,5 +1,7 @@
 package com.backtune.ui.components
 
+import androidx.compose.material.icons.rounded.Block
+import androidx.compose.material.icons.rounded.ThumbDown
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
@@ -71,11 +73,14 @@ class VideoMenu(
     val onOpenChannel: (() -> Unit)? = null,
     /** The item's original web link: adds Copy link / Share link. */
     val sourceUrl: String? = null,
+    /** Suggestions only: hide this one, or everything from its channel. */
+    val onNotInterested: (() -> Unit)? = null,
+    val onBlockChannel: (() -> Unit)? = null,
 )
 
 /** 16:9 thumbnail with a duration badge. */
 @Composable
-fun VideoThumbnail(url: String?, durationMs: Long, width: Dp, modifier: Modifier = Modifier) {
+fun VideoThumbnail(url: String?, durationMs: Long, width: Dp, modifier: Modifier = Modifier, isLive: Boolean = false) {
     val height = width * 9f / 16f
     Box(
         contentAlignment = Alignment.Center,
@@ -98,16 +103,16 @@ fun VideoThumbnail(url: String?, durationMs: Long, width: Dp, modifier: Modifier
                 modifier = Modifier.matchParentSize(),
             )
         }
-        if (durationMs > 0) {
+        if (durationMs > 0 || isLive) {
             Surface(
                 shape = RoundedCornerShape(4.dp),
-                color = Color.Black.copy(alpha = 0.72f),
+                color = if (isLive) Color(0xFFC62828) else Color.Black.copy(alpha = 0.72f),
                 modifier = Modifier
                     .align(Alignment.BottomEnd)
                     .padding(4.dp),
             ) {
                 Text(
-                    formatDuration(durationMs),
+                    if (isLive) stringResource(R.string.live_badge) else formatDuration(durationMs),
                     color = Color.White,
                     style = MaterialTheme.typography.labelSmall,
                     modifier = Modifier.padding(horizontal = 4.dp, vertical = 1.dp),
@@ -130,6 +135,7 @@ fun VideoRow(
     isBusy: Boolean = false,
     isDownloaded: Boolean = false,
     isCurrent: Boolean = false,
+    isLive: Boolean = false,
 ) {
     var menuExpanded by remember { mutableStateOf(false) }
     val haptics = LocalHapticFeedback.current
@@ -149,7 +155,7 @@ fun VideoRow(
             )
             .padding(horizontal = 4.dp, vertical = 6.dp),
     ) {
-        VideoThumbnail(thumbnailUrl, durationMs, width = 120.dp)
+        VideoThumbnail(thumbnailUrl, durationMs, width = 120.dp, isLive = isLive)
         Spacer(Modifier.width(12.dp))
         Column(Modifier.weight(1f)) {
             Text(
@@ -217,6 +223,20 @@ fun VideoRow(
                     DropdownMenuItem(
                         text = { Text(stringResource(R.string.action_open_channel)) },
                         leadingIcon = { Icon(Icons.Rounded.Person, contentDescription = null) },
+                        onClick = { menuExpanded = false; action() },
+                    )
+                }
+                menu.onNotInterested?.let { action ->
+                    DropdownMenuItem(
+                        text = { Text(stringResource(R.string.not_interested)) },
+                        leadingIcon = { Icon(Icons.Rounded.ThumbDown, contentDescription = null) },
+                        onClick = { menuExpanded = false; action() },
+                    )
+                }
+                menu.onBlockChannel?.let { action ->
+                    DropdownMenuItem(
+                        text = { Text(stringResource(R.string.block_channel)) },
+                        leadingIcon = { Icon(Icons.Rounded.Block, contentDescription = null) },
                         onClick = { menuExpanded = false; action() },
                     )
                 }

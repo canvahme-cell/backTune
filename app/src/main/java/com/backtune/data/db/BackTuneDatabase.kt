@@ -10,6 +10,11 @@ import com.backtune.data.model.DownloadEntity
 import com.backtune.data.model.PlaylistEntity
 import com.backtune.data.model.PlaylistTrackCrossRef
 import com.backtune.data.model.TrackEntity
+import com.backtune.data.model.BookmarkEntity
+import com.backtune.data.model.ListenEntity
+import com.backtune.data.model.BlockedEntity
+import com.backtune.data.model.ChannelSpeedEntity
+import com.backtune.data.model.BatchDownloadEntity
 import com.backtune.data.model.FeedItemEntity
 import com.backtune.data.model.SearchHistoryEntity
 import com.backtune.data.model.SubscriptionEntity
@@ -29,8 +34,13 @@ import javax.inject.Singleton
         SubscriptionEntity::class,
         FeedItemEntity::class,
         SearchHistoryEntity::class,
+        BookmarkEntity::class,
+        ListenEntity::class,
+        BlockedEntity::class,
+        ChannelSpeedEntity::class,
+        BatchDownloadEntity::class,
     ],
-    version = 4,
+    version = 5,
     exportSchema = true,
 )
 abstract class BackTuneDatabase : RoomDatabase() {
@@ -38,6 +48,7 @@ abstract class BackTuneDatabase : RoomDatabase() {
     abstract fun downloadDao(): DownloadDao
     abstract fun playlistDao(): PlaylistDao
     abstract fun subscriptionDao(): SubscriptionDao
+    abstract fun extrasDao(): ExtrasDao
 }
 
 private val MIGRATION_1_2 = object : Migration(1, 2) {
@@ -138,6 +149,21 @@ private val MIGRATION_3_4 = object : Migration(3, 4) {
     }
 }
 
+private val MIGRATION_4_5 = object : Migration(4, 5) {
+    override fun migrate(db: SupportSQLiteDatabase) {
+        db.execSQL("ALTER TABLE `subscriptions` ADD COLUMN `groupName` TEXT NOT NULL DEFAULT ''")
+        db.execSQL("ALTER TABLE `subscriptions` ADD COLUMN `autoDownloadSince` INTEGER NOT NULL DEFAULT 0")
+        db.execSQL("CREATE TABLE IF NOT EXISTS `bookmarks` (`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, `trackId` TEXT NOT NULL, `title` TEXT NOT NULL, `author` TEXT NOT NULL, `thumbnailUrl` TEXT, `sourceUrl` TEXT NOT NULL, `positionMs` INTEGER NOT NULL, `note` TEXT NOT NULL, `createdAt` INTEGER NOT NULL)")
+        db.execSQL("CREATE INDEX IF NOT EXISTS `index_bookmarks_trackId` ON `bookmarks` (`trackId`)")
+        db.execSQL("CREATE TABLE IF NOT EXISTS `listens` (`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, `trackId` TEXT NOT NULL, `title` TEXT NOT NULL, `author` TEXT NOT NULL, `thumbnailUrl` TEXT, `sourceUrl` TEXT NOT NULL, `durationMs` INTEGER NOT NULL, `startedAt` INTEGER NOT NULL, `listenedMs` INTEGER NOT NULL)")
+        db.execSQL("CREATE INDEX IF NOT EXISTS `index_listens_startedAt` ON `listens` (`startedAt`)")
+        db.execSQL("CREATE INDEX IF NOT EXISTS `index_listens_trackId` ON `listens` (`trackId`)")
+        db.execSQL("CREATE TABLE IF NOT EXISTS `blocked` (`key` TEXT NOT NULL, `label` TEXT NOT NULL, `createdAt` INTEGER NOT NULL, PRIMARY KEY(`key`))")
+        db.execSQL("CREATE TABLE IF NOT EXISTS `channel_speeds` (`channel` TEXT NOT NULL, `label` TEXT NOT NULL, `speed` REAL NOT NULL, PRIMARY KEY(`channel`))")
+        db.execSQL("CREATE TABLE IF NOT EXISTS `batch_downloads` (`url` TEXT NOT NULL, `title` TEXT NOT NULL, `wifiOnly` INTEGER NOT NULL, `addedAt` INTEGER NOT NULL, `attempts` INTEGER NOT NULL, PRIMARY KEY(`url`))")
+    }
+}
+
 @Module
 @InstallIn(SingletonComponent::class)
 object DatabaseModule {
@@ -146,7 +172,7 @@ object DatabaseModule {
     @Singleton
     fun provideDatabase(@ApplicationContext context: Context): BackTuneDatabase =
         Room.databaseBuilder(context, BackTuneDatabase::class.java, "backtune.db")
-            .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4)
+            .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5)
             .build()
 
     @Provides
@@ -160,4 +186,7 @@ object DatabaseModule {
 
     @Provides
     fun provideSubscriptionDao(db: BackTuneDatabase): SubscriptionDao = db.subscriptionDao()
+
+    @Provides
+    fun provideExtrasDao(db: BackTuneDatabase): ExtrasDao = db.extrasDao()
 }

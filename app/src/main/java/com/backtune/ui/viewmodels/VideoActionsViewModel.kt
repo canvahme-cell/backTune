@@ -5,7 +5,10 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.backtune.R
 import com.backtune.core.AppResult
+import com.backtune.data.ContentFilter
 import com.backtune.data.PlaylistImporter
+import com.backtune.data.RecommendationRepository
+import com.backtune.download.BatchDownloader
 import com.backtune.data.PlaylistRepository
 import com.backtune.data.TrackRepository
 import com.backtune.data.model.FeedItemEntity
@@ -54,6 +57,9 @@ class VideoActionsViewModel @Inject constructor(
     private val playlistImporter: PlaylistImporter,
     private val streamResolver: StreamResolver,
     private val downloadManager: MediaDownloadManager,
+    private val batchDownloader: BatchDownloader,
+    private val contentFilter: ContentFilter,
+    private val recommendations: RecommendationRepository,
 ) : ViewModel() {
 
     private val _events = Channel<ActionEvent>(Channel.BUFFERED)
@@ -125,12 +131,53 @@ class VideoActionsViewModel @Inject constructor(
         _busyUrl.value = url
         viewModelScope.launch {
             when (val res = streamResolver.getMedia(url)) {
-                is AppResult.Success -> _downloadTarget.value = res.value
+                is AppResult.Success -> if (res.value.isLive) message(R.string.live_no_download) else _downloadTarget.value = res.value
                 is AppResult.Failure -> _events.send(
                     ActionEvent.Message(res.error.message ?: context.getString(R.string.error_generic)),
                 )
             }
             _busyUrl.value = null
+        }
+    }
+
+    /** Tracks still waiting in the batch queue, for the progress line. */
+    val batchPending: StateFlow<Int> = batchDownloader.pendingCount
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), 0)
+
+    /** Downloads every track as audio, one after another in the background. */
+    fun downloadAll(tracks: List<SimpleTrack>) {
+        viewModelScope.launch {
+            val added = batchDownloader.enqueue(tracks.map { it.sourceUrl to it.title }, wifiOnly = false)
+            _events.send(
+                ActionEvent.Message(
+                    if (added == 0) context.getString(R.string.batch_nothing_new)
+                    else context.resources.getQuantityString(R.plurals.batch_added, added, added)
+                )
+            )
+        }
+    }
+
+    fun cancelBatch() {
+        viewModelScope.launch { batchDownloader.cancelAll() }
+    }
+
+    /** Links and channels to leave out of suggestions. */
+    val blockedKeys: StateFlow<Set<String>> = contentFilter.keys
+
+    fun notInterested(url: String, title: String) {
+        viewModelScope.launch {
+            contentFilter.hideVideo(url, title)
+            recommendations.removeBlocked()
+            _events.send(ActionEvent.Message(context.getString(R.string.not_interested_done)))
+        }
+    }
+
+    fun blockChannel(name: String) {
+        if (name.isBlank()) return
+        viewModelScope.launch {
+            contentFilter.blockChannel(name)
+            recommendations.removeBlocked()
+            _events.send(ActionEvent.Message(context.getString(R.string.channel_blocked, name)))
         }
     }
 
@@ -199,5 +246,6 @@ fun lazyTrack(url: String, title: String, author: String, thumbnailUrl: String?,
     )
 
 fun BrowseItem.toTrack() = lazyTrack(url, title, author, thumbnailUrl, durationMs)
+    .let { if (isLive) it.copy(mimeType = StreamResolver.LIVE_MIME) else it }
 fun SearchResultItem.toTrack() = lazyTrack(url, title, author, thumbnailUrl, durationMs)
 fun FeedItemEntity.toTrack() = lazyTrack(videoUrl, title, channelName, thumbnailUrl, 0L)

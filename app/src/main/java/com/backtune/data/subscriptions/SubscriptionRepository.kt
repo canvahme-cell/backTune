@@ -8,6 +8,7 @@ import com.backtune.core.DispatcherProvider
 import com.backtune.data.db.SubscriptionDao
 import com.backtune.data.model.FeedItemEntity
 import com.backtune.data.model.SubscriptionEntity
+import com.backtune.download.BatchDownloader
 import com.backtune.extraction.newpipe.YouTubeBrowser
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.async
@@ -39,6 +40,7 @@ class SubscriptionRepository @Inject constructor(
     private val dao: SubscriptionDao,
     private val browser: YouTubeBrowser,
     private val dispatchers: DispatcherProvider,
+    private val batchDownloader: BatchDownloader,
 ) {
     private val client = OkHttpClient.Builder()
         .connectTimeout(10, TimeUnit.SECONDS)
@@ -55,7 +57,11 @@ class SubscriptionRepository @Inject constructor(
         dao.getAll().filter { it.notify }.map { it.channelId }.toSet()
 
     suspend fun subscribe(channelId: String, name: String, url: String, avatarUrl: String?) {
-        dao.upsert(SubscriptionEntity(channelId, name, url, avatarUrl))
+        val existing = dao.getAll().firstOrNull { it.channelId == channelId }
+        dao.upsert(
+            existing?.copy(name = name, url = url, avatarUrl = avatarUrl)
+                ?: SubscriptionEntity(channelId, name, url, avatarUrl)
+        )
         // Fill the feed for the new channel right away.
         refreshChannels(listOf(dao.getAll().first { it.channelId == channelId }))
     }
@@ -66,6 +72,12 @@ class SubscriptionRepository @Inject constructor(
     }
 
     suspend fun setNotify(channelId: String, notify: Boolean) = dao.setNotify(channelId, notify)
+
+    suspend fun setGroup(channelId: String, groupName: String) = dao.setGroup(channelId, groupName.trim())
+
+    /** Downloads uploads published from now on, over Wi-Fi only. */
+    suspend fun setAutoDownload(channelId: String, enabled: Boolean) =
+        dao.setAutoDownloadSince(channelId, if (enabled) System.currentTimeMillis() else 0L)
 
     suspend fun updateAvatar(channelId: String, avatarUrl: String?) = dao.updateAvatar(channelId, avatarUrl)
 
@@ -119,7 +131,13 @@ class SubscriptionRepository @Inject constructor(
             val known = all.map { it.videoUrl }.chunked(500).flatMap { dao.existingUrls(it) }.toSet()
             dao.upsertFeed(all)
             dao.pruneFeed(System.currentTimeMillis() - FEED_MAX_AGE_MS)
-            FeedRefreshResult(all.filter { it.videoUrl !in known }, failed.get())
+            val fresh = all.filter { it.videoUrl !in known }
+            val autoSince = channels.filter { it.autoDownloadSince > 0 }.associate { it.channelId to it.autoDownloadSince }
+            val toDownload = fresh.filter { item -> autoSince[item.channelId]?.let { item.publishedAt >= it } == true }
+            if (toDownload.isNotEmpty()) {
+                batchDownloader.enqueue(toDownload.map { it.videoUrl to it.title }, wifiOnly = true)
+            }
+            FeedRefreshResult(fresh, failed.get())
         }
 
     private fun fetchRss(sub: SubscriptionEntity): List<FeedItemEntity>? = runCatching {

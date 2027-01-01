@@ -16,6 +16,12 @@ class BackTuneApplication : Application() {
     @Inject
     lateinit var settingsManager: AppSettingsManager
 
+    @Inject
+    lateinit var autoBackup: com.backtune.data.AutoBackup
+
+    @Inject
+    lateinit var alarmClock: com.backtune.alarm.AlarmClock
+
     override fun onCreate() {
         super.onCreate()
         CrashLog.install(this) { settingsManager.settings.value.keepCrashLogs }
@@ -23,6 +29,8 @@ class BackTuneApplication : Application() {
         createFeedChannel()
         // Cheap no-op when already scheduled; does nothing without subscriptions.
         FeedWorker.schedule(this)
+        autoBackup.schedule()
+        alarmClock.schedule()
     }
 
     private fun createFeedChannel() {

@@ -14,6 +14,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import javax.inject.Inject
@@ -91,6 +92,19 @@ class FeedViewModel @Inject constructor(
 
     fun unsubscribe(channelId: String) {
         viewModelScope.launch { repo.unsubscribe(channelId) }
+    }
+
+    /** Group names in use, for the feed filter and the picker. */
+    val groups: StateFlow<List<String>> = subscriptions
+        .map { list -> list.map { it.groupName }.filter { it.isNotBlank() }.distinct().sortedBy { it.lowercase() } }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+
+    fun setGroup(channelId: String, groupName: String) {
+        viewModelScope.launch { repo.setGroup(channelId, groupName) }
+    }
+
+    fun setAutoDownload(channelId: String, enabled: Boolean) {
+        viewModelScope.launch { repo.setAutoDownload(channelId, enabled) }
     }
 
     fun setNotify(channelId: String, notify: Boolean) {

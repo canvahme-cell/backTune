@@ -1,5 +1,6 @@
 package com.backtune.ui.screens
 
+import androidx.compose.material3.FilterChip
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.ExperimentalFoundationApi
@@ -43,6 +44,7 @@ import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -89,6 +91,11 @@ fun FeedScreen(
     val completed by actions.completedFormatsByUrl.collectAsState()
     var showAdd by remember { mutableStateOf(false) }
     var manage by remember { mutableStateOf<SubscriptionEntity?>(null) }
+    val groupNames by viewModel.groups.collectAsState()
+    var picked by remember { mutableStateOf<String?>(null) }
+    // A group disappears when its last channel leaves it.
+    var group by remember(groupNames) { mutableStateOf(picked?.takeIf { it in groupNames }) }
+    LaunchedEffect(group) { picked = group }
 
     val importLauncher = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         uri?.let(viewModel::import)
@@ -129,12 +136,31 @@ fun FeedScreen(
                 onRefresh = viewModel::refresh,
                 modifier = Modifier.fillMaxSize(),
             ) {
-                val groups = remember(feed) { groupByAge(feed) }
+                val inGroup = remember(subscriptions, group) {
+                    subscriptions.filter { group == null || it.groupName == group }
+                }
+                val groups = remember(feed, inGroup) {
+                    val ids = inGroup.map { it.channelId }.toSet()
+                    groupByAge(feed.filter { it.channelId in ids })
+                }
                 LazyColumn(contentPadding = listBottomPadding(), modifier = Modifier.fillMaxSize()) {
                     item {
-                        ChannelStrip(subscriptions, onOpenChannel, onManage = { manage = it })
+                        if (groupNames.isNotEmpty()) {
+                            LazyRow(
+                                contentPadding = PaddingValues(horizontal = 16.dp),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            ) {
+                                item {
+                                    FilterChip(selected = group == null, onClick = { group = null }, label = { Text(stringResource(R.string.filter_all)) })
+                                }
+                                items(groupNames) { name ->
+                                    FilterChip(selected = group == name, onClick = { group = name }, label = { Text(name) })
+                                }
+                            }
+                        }
+                        ChannelStrip(inGroup, onOpenChannel, onManage = { manage = it })
                     }
-                    if (feed.isEmpty()) {
+                    if (groups.isEmpty()) {
                         item { EmptyText(stringResource(if (refreshing) R.string.feed_loading else R.string.feed_empty)) }
                     }
                     groups.forEach { (label, items) ->
@@ -192,13 +218,49 @@ fun FeedScreen(
             icon = { ChannelAvatar(sub.avatarUrl, 48.dp, sub.name) },
             title = { Text(sub.name, maxLines = 2, overflow = TextOverflow.Ellipsis) },
             text = {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text(stringResource(R.string.notify_new_videos), modifier = Modifier.weight(1f))
-                    var on by remember(sub.channelId) { mutableStateOf(sub.notify) }
-                    Switch(checked = on, onCheckedChange = {
-                        on = it
-                        viewModel.setNotify(sub.channelId, it)
-                    })
+                Column {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text(stringResource(R.string.notify_new_videos), modifier = Modifier.weight(1f))
+                        var on by remember(sub.channelId) { mutableStateOf(sub.notify) }
+                        Switch(checked = on, onCheckedChange = {
+                            on = it
+                            viewModel.setNotify(sub.channelId, it)
+                        })
+                    }
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Column(Modifier.weight(1f)) {
+                            Text(stringResource(R.string.auto_download))
+                            Text(
+                                stringResource(R.string.auto_download_desc),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                        var on by remember(sub.channelId) { mutableStateOf(sub.autoDownloadSince > 0) }
+                        Switch(checked = on, onCheckedChange = {
+                            on = it
+                            viewModel.setAutoDownload(sub.channelId, it)
+                        })
+                    }
+                    var name by remember(sub.channelId) { mutableStateOf(sub.groupName) }
+                    fun choose(value: String) { name = value }
+                    // Saved on closing, so half-typed names never become groups.
+                    DisposableEffect(sub.channelId) {
+                        onDispose { if (name.trim() != sub.groupName) viewModel.setGroup(sub.channelId, name.trim()) }
+                    }
+                    OutlinedTextField(
+                        value = name,
+                        onValueChange = ::choose,
+                        label = { Text(stringResource(R.string.channel_group)) },
+                        placeholder = { Text(stringResource(R.string.channel_group_hint)) },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
+                    )
+                    LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        items(groupNames) { g ->
+                            FilterChip(selected = g == name, onClick = { choose(if (g == name) "" else g) }, label = { Text(g) })
+                        }
+                    }
                 }
             },
             confirmButton = {

@@ -69,6 +69,10 @@ class SearchViewModel @Inject constructor(
     private val _explore = MutableStateFlow(ExploreUiState())
     val explore: StateFlow<ExploreUiState> = _explore.asStateFlow()
 
+    /** Language of the last voice search, offered first next time. */
+    val voiceBengali: Boolean get() = settingsManager.settings.value.voiceSearchBengali
+    fun setVoiceBengali(bengali: Boolean) = settingsManager.setVoiceSearchBengali(bengali)
+
     val history: StateFlow<List<SearchHistoryEntity>> = subscriptionDao.observeSearchHistory()
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
 

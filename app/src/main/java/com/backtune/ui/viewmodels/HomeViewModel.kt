@@ -472,7 +472,8 @@ class HomeViewModel @Inject constructor(
             when (val result = streamResolver.getMedia(url)) {
                 is AppResult.Success -> {
                     _uiState.value = _uiState.value.copy(isExtracting = false)
-                    _downloadTarget.value = result.value
+                    if (result.value.isLive) _infoMessage.value = context.getString(R.string.live_no_download)
+                    else _downloadTarget.value = result.value
                 }
                 is AppResult.Failure -> _uiState.value = _uiState.value.copy(
                     isExtracting = false,

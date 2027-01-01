@@ -16,6 +16,10 @@ class TrackRepository @Inject constructor(
     fun observeHistory(): Flow<List<TrackEntity>> = dao.observeHistory()
     fun observeAll(): Flow<List<TrackEntity>> = dao.observeAll()
 
+    /** Tracks offered as alarm sounds: favorites, then recent ones. */
+    suspend fun alarmChoices(): List<SimpleTrack> =
+        (dao.getSaved() + dao.getRecent(30)).distinctBy { it.id }.map { it.toSimpleTrack() }
+
     suspend fun getById(id: String): TrackEntity? = dao.getById(id)
 
     suspend fun recordPlay(track: SimpleTrack) {

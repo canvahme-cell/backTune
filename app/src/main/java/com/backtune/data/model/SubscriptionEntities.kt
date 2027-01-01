@@ -1,5 +1,6 @@
 package com.backtune.data.model
 
+import androidx.room.ColumnInfo
 import androidx.room.Entity
 import androidx.room.Index
 import androidx.room.PrimaryKey
@@ -15,6 +16,10 @@ data class SubscriptionEntity(
     val subscribedAt: Long = System.currentTimeMillis(),
     /** Notify about new uploads from this channel. */
     val notify: Boolean = true,
+    /** Feed group chosen by the user, e.g. "Islamic"; empty means none. */
+    @ColumnInfo(defaultValue = "") val groupName: String = "",
+    /** Auto-download uploads published after this time; 0 is off. */
+    @ColumnInfo(defaultValue = "0") val autoDownloadSince: Long = 0L,
 )
 
 /** One upload in the Subscriptions feed, from the channel's RSS feed. */

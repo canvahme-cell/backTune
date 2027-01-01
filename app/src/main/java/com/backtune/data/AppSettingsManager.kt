@@ -8,6 +8,7 @@ import androidx.datastore.preferences.SharedPreferencesMigration
 import androidx.datastore.preferences.core.MutablePreferences
 import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.booleanPreferencesKey
+import androidx.datastore.preferences.core.doublePreferencesKey
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.floatPreferencesKey
 import androidx.datastore.preferences.core.intPreferencesKey
@@ -72,6 +73,21 @@ data class AppSettings(
     val saveSearchHistory: Boolean = true,
     /** Explore chips; "All" mixes them. Editable in Settings. */
     val exploreKeywords: List<String> = DEFAULT_EXPLORE_KEYWORDS,
+    /** Seconds two tracks overlap; 0 turns crossfade off. */
+    val crossfadeSeconds: Int = 0,
+    /** Pause playback when a prayer time starts. */
+    val prayerPause: Boolean = false,
+    val prayerLatitude: Double = 0.0,
+    val prayerLongitude: Double = 0.0,
+    /** Name shown for the chosen place; empty means none chosen. */
+    val prayerPlace: String = "",
+    val prayerOffsetMinutes: Int = 0,
+    val prayerHanafiAsr: Boolean = true,
+    /** Days between automatic backups; 0 is off. */
+    val autoBackupDays: Int = 0,
+    val lastAutoBackupMs: Long = 0L,
+    val autoBackupError: Boolean = false,
+    val voiceSearchBengali: Boolean = true,
 )
 
 val DEFAULT_EXPLORE_KEYWORDS = listOf(
@@ -126,7 +142,49 @@ class AppSettingsManager @Inject constructor(
         feedNotifications = p[FEED_NOTIFICATIONS] ?: true,
         saveSearchHistory = p[SAVE_SEARCH_HISTORY] ?: true,
         exploreKeywords = p[EXPLORE_KEYWORDS]?.let(::decodeKeywords) ?: DEFAULT_EXPLORE_KEYWORDS,
+        crossfadeSeconds = p[CROSSFADE_SECONDS] ?: 0,
+        prayerPause = p[PRAYER_PAUSE] ?: false,
+        prayerLatitude = p[PRAYER_LATITUDE] ?: 0.0,
+        prayerLongitude = p[PRAYER_LONGITUDE] ?: 0.0,
+        prayerPlace = p[PRAYER_PLACE] ?: "",
+        prayerOffsetMinutes = p[PRAYER_OFFSET_MINUTES] ?: 0,
+        prayerHanafiAsr = p[PRAYER_HANAFI_ASR] ?: true,
+        autoBackupDays = p[AUTO_BACKUP_DAYS] ?: 0,
+        lastAutoBackupMs = p[LAST_AUTO_BACKUP_MS] ?: 0L,
+        autoBackupError = p[AUTO_BACKUP_ERROR] ?: false,
+        voiceSearchBengali = p[VOICE_SEARCH_BENGALI] ?: true,
     )
+
+    fun setCrossfadeSeconds(value: Int) =
+        update({ it.copy(crossfadeSeconds = value) }) { it[CROSSFADE_SECONDS] = value }
+
+    fun setPrayerPause(value: Boolean) =
+        update({ it.copy(prayerPause = value) }) { it[PRAYER_PAUSE] = value }
+
+    fun setPrayerOffsetMinutes(value: Int) =
+        update({ it.copy(prayerOffsetMinutes = value) }) { it[PRAYER_OFFSET_MINUTES] = value }
+
+    fun setPrayerHanafiAsr(value: Boolean) =
+        update({ it.copy(prayerHanafiAsr = value) }) { it[PRAYER_HANAFI_ASR] = value }
+
+    fun setAutoBackupDays(value: Int) =
+        update({ it.copy(autoBackupDays = value) }) { it[AUTO_BACKUP_DAYS] = value }
+
+    fun setLastAutoBackupMs(value: Long) =
+        update({ it.copy(lastAutoBackupMs = value) }) { it[LAST_AUTO_BACKUP_MS] = value }
+
+    fun setAutoBackupError(value: Boolean) =
+        update({ it.copy(autoBackupError = value) }) { it[AUTO_BACKUP_ERROR] = value }
+
+    fun setVoiceSearchBengali(value: Boolean) =
+        update({ it.copy(voiceSearchBengali = value) }) { it[VOICE_SEARCH_BENGALI] = value }
+
+    fun setPrayerPlace(name: String, latitude: Double, longitude: Double) =
+        update({ it.copy(prayerPlace = name, prayerLatitude = latitude, prayerLongitude = longitude) }) {
+            it[PRAYER_PLACE] = name
+            it[PRAYER_LATITUDE] = latitude
+            it[PRAYER_LONGITUDE] = longitude
+        }
 
     /** Saves the keyword list (trimmed, no blanks or duplicates, at most 30). */
     fun setExploreKeywords(keywords: List<String>) {
@@ -283,6 +341,17 @@ class AppSettingsManager @Inject constructor(
         val FEED_NOTIFICATIONS = booleanPreferencesKey("feed_notifications")
         val SAVE_SEARCH_HISTORY = booleanPreferencesKey("save_search_history")
         val EXPLORE_KEYWORDS = stringPreferencesKey("explore_keywords")
+        val CROSSFADE_SECONDS = intPreferencesKey("crossfade_seconds")
+        val PRAYER_PAUSE = booleanPreferencesKey("prayer_pause")
+        val PRAYER_LATITUDE = doublePreferencesKey("prayer_latitude")
+        val PRAYER_LONGITUDE = doublePreferencesKey("prayer_longitude")
+        val PRAYER_PLACE = stringPreferencesKey("prayer_place")
+        val PRAYER_OFFSET_MINUTES = intPreferencesKey("prayer_offset_minutes")
+        val PRAYER_HANAFI_ASR = booleanPreferencesKey("prayer_hanafi_asr")
+        val AUTO_BACKUP_DAYS = intPreferencesKey("auto_backup_days")
+        val LAST_AUTO_BACKUP_MS = longPreferencesKey("last_auto_backup_ms")
+        val AUTO_BACKUP_ERROR = booleanPreferencesKey("auto_backup_error")
+        val VOICE_SEARCH_BENGALI = booleanPreferencesKey("voice_search_bengali")
 
         inline fun <reified E : Enum<E>> enumOf(raw: String?, default: E): E =
             enumValues<E>().firstOrNull { it.name == raw } ?: default

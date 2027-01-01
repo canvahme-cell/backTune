@@ -38,6 +38,12 @@ interface SubscriptionDao {
     @Query("UPDATE subscriptions SET notify = :notify WHERE channelId = :channelId")
     suspend fun setNotify(channelId: String, notify: Boolean)
 
+    @Query("UPDATE subscriptions SET groupName = :groupName WHERE channelId = :channelId")
+    suspend fun setGroup(channelId: String, groupName: String)
+
+    @Query("UPDATE subscriptions SET autoDownloadSince = :since WHERE channelId = :channelId")
+    suspend fun setAutoDownloadSince(channelId: String, since: Long)
+
     @Query("DELETE FROM subscriptions WHERE channelId = :channelId")
     suspend fun delete(channelId: String)
 

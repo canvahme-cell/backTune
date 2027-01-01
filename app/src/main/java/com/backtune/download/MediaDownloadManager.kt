@@ -32,6 +32,7 @@ import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.dropWhile
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.first
@@ -118,6 +119,16 @@ class MediaDownloadManager @Inject constructor(
                 .groupBy({ it.sourceUrl }, { it.qualityLabel })
                 .mapValues { (_, labels) -> labels.toSet() }
         }
+
+    /** Waits for a queued download to end. True when the file is saved. */
+    suspend fun awaitFinished(id: String): Boolean = dao.observeAll()
+        .map { list -> list.firstOrNull { it.id == id }?.status }
+        // The row is written by the download itself, so skip the moment before it exists.
+        .dropWhile { it == null }
+        .first { it == null || it == DownloadStatus.COMPLETED || it == DownloadStatus.FAILED } == DownloadStatus.COMPLETED
+
+    /** Web links that already have a finished audio file. */
+    suspend fun downloadedAudioUrls(): Set<String> = dao.getCompletedAudio().map { it.sourceUrl }.toSet()
 
     fun enqueueAudio(media: ExtractedMedia, stream: AudioStreamInfo): String {
         val id = UUID.randomUUID().toString()

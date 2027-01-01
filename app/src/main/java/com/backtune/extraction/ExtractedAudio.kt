@@ -62,6 +62,8 @@ data class ExtractedMedia(
     val related: List<SearchResultItem> = emptyList(),
     val uploaderUrl: String? = null,
     val uploaderAvatarUrl: String? = null,
+    /** Live now: [audioStreams] holds one HLS playlist, and there is nothing to download. */
+    val isLive: Boolean = false,
 ) {
     fun toExtractedAudio(): ExtractedAudio = ExtractedAudio(
         platform = platform,

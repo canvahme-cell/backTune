@@ -9,6 +9,7 @@ import android.media.audiofx.LoudnessEnhancer
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
+import android.os.SystemClock
 import android.widget.Toast
 import androidx.media3.common.AudioAttributes
 import androidx.media3.common.C
@@ -23,6 +24,7 @@ import androidx.media3.datasource.DataSpec
 import androidx.media3.datasource.DefaultDataSource
 import androidx.media3.datasource.ResolvingDataSource
 import androidx.media3.datasource.cache.CacheDataSource
+import androidx.media3.exoplayer.ExoPlaybackException
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import androidx.media3.session.CommandButton
@@ -35,12 +37,27 @@ import com.backtune.MainActivity
 import com.backtune.R
 import com.backtune.core.AppErrorKind
 import com.backtune.core.AppResult
+import com.backtune.alarm.AlarmRinger
+import com.backtune.data.AppSettings
 import com.backtune.data.AppSettingsManager
+import com.backtune.data.ContentFilter
 import com.backtune.data.TrackRepository
+import com.backtune.data.db.ExtrasDao
 import com.backtune.extraction.Platform
 import com.backtune.extraction.StreamUrlValidator
 import com.backtune.extraction.UrlNormalizer
+import com.backtune.player.AbRepeat
 import com.backtune.player.ActivePlayerHolder
+import com.backtune.player.CacheRoutingDataSource
+import com.backtune.player.CastManager
+import com.backtune.player.ChannelSpeeds
+import com.backtune.player.Crossfader
+import com.backtune.player.ListenLogger
+import com.backtune.player.Prayer
+import com.backtune.player.PrayerTimes
+import com.backtune.player.ResolverAwareErrorPolicy
+import com.backtune.player.SleepTimerState
+import com.backtune.player.label
 import com.backtune.player.AudioEnhancementManager
 import com.backtune.player.EqualizerManager
 import com.backtune.player.EqualizerUiState
@@ -99,6 +116,12 @@ class PlaybackService : MediaLibraryService() {
     @Inject lateinit var queueStore: QueueStore
     @Inject lateinit var sponsorBlock: SponsorBlockClient
     @Inject lateinit var libraryBrowser: LibraryBrowser
+    @Inject lateinit var abRepeat: AbRepeat
+    @Inject lateinit var channelSpeeds: ChannelSpeeds
+    @Inject lateinit var contentFilter: ContentFilter
+    @Inject lateinit var extrasDao: ExtrasDao
+    @Inject lateinit var castManager: CastManager
+    @Inject lateinit var alarmRinger: AlarmRinger
 
     private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private val jobs = mutableListOf<Job>()
@@ -119,11 +142,18 @@ class PlaybackService : MediaLibraryService() {
     private var segmentsForId: String? = null
     private val skippedSegments = mutableSetOf<SkipSegment>()
     private var currentIsFavorite = false
+    private lateinit var listenLogger: ListenLogger
+    private lateinit var crossfader: Crossfader
+    /** Speed to go back to after a channel with its own speed; null while none applies. */
+    private var speedBeforeChannel: Float? = null
+    private var currentTrack: SimpleTrack? = null
+    private var lastPrayerCheckMs = 0L
+    private var handledPrayer: Pair<Prayer, java.time.LocalDate>? = null
 
     override fun onCreate() {
         super.onCreate()
         val player = ExoPlayer.Builder(this)
-            .setMediaSourceFactory(DefaultMediaSourceFactory(buildDataSourceFactory()))
+            .setMediaSourceFactory(buildMediaSourceFactory())
             .setAudioAttributes(
                 AudioAttributes.Builder()
                     .setUsage(C.USAGE_MEDIA)
@@ -137,6 +167,9 @@ class PlaybackService : MediaLibraryService() {
             .setSeekForwardIncrementMs(10_000L)
             .build()
 
+        listenLogger = ListenLogger(extrasDao, CoroutineScope(SupervisorJob() + Dispatchers.IO))
+        crossfader = Crossfader(this, player, ::buildMediaSourceFactory)
+        limitLiveVideo(player)
         player.addListener(PlayerEvents(player))
         exoPlayer = player
         activePlayerHolder.attach(player)
@@ -180,9 +213,22 @@ class PlaybackService : MediaLibraryService() {
                 .collect(::applyNormalization)
         }
         jobs += serviceScope.launch { playbackTicker(player) }
+        // Also covers the first load, which can finish after the queue is restored.
+        jobs += serviceScope.launch { channelSpeeds.speeds.collect { applyChannelSpeed(player) } }
     }
 
     // ---- Data sources ------------------------------------------------------
+
+    private fun buildMediaSourceFactory(): DefaultMediaSourceFactory =
+        DefaultMediaSourceFactory(buildDataSourceFactory())
+            .setLoadErrorHandlingPolicy(ResolverAwareErrorPolicy())
+
+    /** Live streams carry video even when only listening; keep that to the smallest size. */
+    private fun limitLiveVideo(player: ExoPlayer) {
+        player.trackSelectionParameters = player.trackSelectionParameters.buildUpon()
+            .setMaxVideoSize(LIVE_AUDIO_MAX_WIDTH, LIVE_AUDIO_MAX_HEIGHT)
+            .build()
+    }
 
     private fun buildDataSourceFactory(): DataSource.Factory {
         val upstream = DefaultDataSource.Factory(this)
@@ -192,8 +238,7 @@ class PlaybackService : MediaLibraryService() {
             .setFlags(CacheDataSource.FLAG_IGNORE_CACHE_ON_ERROR)
         // Choose per load, so the Settings switch applies without a restart.
         val chooser = DataSource.Factory {
-            if (settingsManager.settings.value.streamCache) cached.createDataSource()
-            else upstream.createDataSource()
+            CacheRoutingDataSource(cached, upstream) { settingsManager.settings.value.streamCache }
         }
         // Lazy queue items (backtune://stream?…) become real stream URLs here,
         // on the loader thread, right before each one loads.
@@ -210,7 +255,13 @@ class PlaybackService : MediaLibraryService() {
             return resolved(spec, source, hint)
         }
         return when (val res = runBlocking { streamResolver.resolveAudio(source) }) {
-            is AppResult.Success -> resolved(spec, source, res.value.url)
+            is AppResult.Success -> {
+                val live = res.value.mimeType == StreamResolver.LIVE_MIME
+                if (live != StreamResolver.isLiveUri(uri)) {
+                    throw DataSourceException("Live status changed", null, StreamResolver.ERROR_CODE_WRONG_KIND)
+                }
+                if (live) spec.withUri(Uri.parse(res.value.url)) else resolved(spec, source, res.value.url)
+            }
             // Network trouble: a plain IOException, so the normal retry/recovery path runs.
             is AppResult.Failure -> if (res.error.kind == AppErrorKind.NETWORK) {
                 throw IOException(res.error.message ?: "Network error", res.error.cause)
@@ -238,6 +289,11 @@ class PlaybackService : MediaLibraryService() {
         override fun onAudioSessionIdChanged(audioSessionId: Int) = attachAudioEffects(audioSessionId)
 
         override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
+            listenLogger.finish()
+            currentTrack = mediaItem?.let(MediaItemConverter::toSimpleTrack)
+            abRepeat.onTrackChanged(mediaItem?.mediaId)
+            applyChannelSpeed(player)
+            limitLiveVideo(player)
             val id = mediaItem?.mediaId
             if (!id.isNullOrBlank() && !id.startsWith("offline:")) {
                 serviceScope.launch { trackRepository.markPlayed(id) }
@@ -247,7 +303,8 @@ class PlaybackService : MediaLibraryService() {
             ) {
                 player.pause()
             }
-            transitionVolume = 1f
+            // A crossfade starts silent and is brought up tick by tick.
+            transitionVolume = if (crossfader.isFading) 0f else 1f
             applyVolume()
             loadSegments(mediaItem)
             refreshFavoriteState(mediaItem)
@@ -265,6 +322,8 @@ class PlaybackService : MediaLibraryService() {
 
         override fun onIsPlayingChanged(isPlaying: Boolean) {
             if (isPlaying) consecutiveSkips = 0 else saveQueueNow()
+            if (!isPlaying && !player.playWhenReady) listenLogger.finish()
+            crossfader.onMainPlayingChanged(isPlaying)
             publishWidget()
         }
 
@@ -280,7 +339,10 @@ class PlaybackService : MediaLibraryService() {
         override fun onShuffleModeEnabledChanged(shuffleModeEnabled: Boolean) = scheduleQueueSave()
 
         override fun onPlayerError(error: PlaybackException) {
-            if (error.errorCode == StreamResolver.ERROR_CODE_UNRESOLVABLE) skipUnplayable(player)
+            when (error.errorCode) {
+                StreamResolver.ERROR_CODE_UNRESOLVABLE -> skipUnplayable(player)
+                StreamResolver.ERROR_CODE_WRONG_KIND -> switchLiveKind(player, error)
+            }
         }
 
         override fun onPlaybackStateChanged(playbackState: Int) {
@@ -290,6 +352,53 @@ class PlaybackService : MediaLibraryService() {
                 player.pause()
             }
         }
+    }
+
+    /** Re-queues an item as live (or no longer live) once that is known, and carries on. */
+    private fun switchLiveKind(player: ExoPlayer, error: PlaybackException) {
+        val timeline = player.currentTimeline
+        val period = (error as? ExoPlaybackException)?.mediaPeriodId
+            ?.let { timeline.getIndexOfPeriod(it.periodUid) } ?: C.INDEX_UNSET
+        val index = if (period == C.INDEX_UNSET) player.currentMediaItemIndex
+        else timeline.getPeriod(period, Timeline.Period()).windowIndex
+        if (index !in 0 until player.mediaItemCount) return
+        val track = MediaItemConverter.toSimpleTrack(player.getMediaItemAt(index))
+        val mime = if (track.mimeType == StreamResolver.LIVE_MIME) "audio/mp4" else StreamResolver.LIVE_MIME
+        player.replaceMediaItem(index, MediaItemConverter.toMediaItem(track.copy(streamUrl = "", mimeType = mime)))
+        player.prepare()
+        serviceScope.launch { trackRepository.updateStreamUrl(track.id, "", mime) }
+    }
+
+    private fun applyChannelSpeed(player: ExoPlayer) {
+        val own = currentTrack?.author?.let(channelSpeeds::speedFor)
+        val before = speedBeforeChannel
+        if (own != null) {
+            if (before == null) speedBeforeChannel = player.playbackParameters.speed
+            if (player.playbackParameters.speed != own) player.setPlaybackSpeed(own)
+        } else if (before != null) {
+            speedBeforeChannel = null
+            player.setPlaybackSpeed(before)
+        }
+    }
+
+    /** Pauses once when a prayer time begins; pressing play again is respected. */
+    private fun pauseForPrayer(player: ExoPlayer, settings: AppSettings) {
+        val now = System.currentTimeMillis()
+        // An alarm set for Fajr must not be silenced by Fajr beginning.
+        if (alarmRinger.isRinging) return
+        if (!settings.prayerPause || settings.prayerPlace.isBlank() || now - lastPrayerCheckMs < PRAYER_CHECK_MS) return
+        lastPrayerCheckMs = now
+        val zone = java.time.ZoneId.systemDefault()
+        val today = java.time.LocalDate.now(zone)
+        val times = PrayerTimes.forDate(
+            today, settings.prayerLatitude, settings.prayerLongitude, zone,
+            settings.prayerHanafiAsr, settings.prayerOffsetMinutes,
+        )
+        val prayer = PrayerTimes.startedWithin(times, now, PRAYER_WINDOW_MS) ?: return
+        if (handledPrayer == prayer to today) return
+        handledPrayer = prayer to today
+        player.pause()
+        toast(getString(R.string.prayer_paused, getString(prayer.label())))
     }
 
     private fun skipUnplayable(player: ExoPlayer) {
@@ -310,16 +419,28 @@ class PlaybackService : MediaLibraryService() {
 
     private suspend fun playbackTicker(player: ExoPlayer) {
         var ticks = 0
+        var lastTickMs = SystemClock.elapsedRealtime()
         while (true) {
-            delay(TICK_MS)
-            if (!player.isPlaying) continue
+            // Land close to the crossover point instead of up to a tick late.
+            delay(crossfader.msToCrossover()?.coerceIn(10L, TICK_MS) ?: if (crossfader.isFading) FADE_TICK_MS else TICK_MS)
+            val nowMs = SystemClock.elapsedRealtime()
+            val elapsedMs = nowMs - lastTickMs
+            lastTickMs = nowMs
+            // The incoming track may still be loading while the outgoing one fades.
+            if (!player.isPlaying && !crossfader.isFading) continue
             val settings = settingsManager.settings.value
             val position = player.currentPosition
+            currentTrack?.takeIf { player.isPlaying }?.let { listenLogger.onPlaying(it, elapsedMs) }
+            pauseForPrayer(player, settings)
+            abRepeat.jumpTarget(position)?.let { player.seekTo(it) }
+            val crossfadeAllowed = abRepeat.section.value == null &&
+                sleepTimerManager.state.value != SleepTimerState.EndOfTrack
+            val crossfade = crossfader.onTick(settings.crossfadeSeconds, crossfadeAllowed, sleepFadeVolume)
             if (settings.sponsorBlock) skipSegmentIfInside(player, position)
-            transitionVolume = if (settings.smoothTransitions) {
-                transitionGain(position, player.duration, player.hasNextMediaItem())
-            } else {
-                1f
+            transitionVolume = when {
+                settings.crossfadeSeconds > 0 -> crossfade
+                settings.smoothTransitions -> transitionGain(position, player.duration, player.hasNextMediaItem())
+                else -> 1f
             }
             applyVolume()
             if (++ticks % (QUEUE_SAVE_INTERVAL_MS / TICK_MS).toInt() == 0) saveQueueNow()
@@ -375,9 +496,11 @@ class PlaybackService : MediaLibraryService() {
         radioSeedUrl = source
         serviceScope.launch {
             val media = (streamResolver.getMedia(source) as? AppResult.Success)?.value ?: return@launch
+            val blocked = contentFilter.currentKeys()
             val inQueue = (0 until player.mediaItemCount).map { player.getMediaItemAt(it).mediaId }.toSet()
             val additions = media.related
                 .filter { it.url !in inQueue && UrlNormalizer.detectPlatform(it.url) == Platform.YOUTUBE }
+                .filter { ContentFilter.allows(blocked, it.url, it.author) }
                 .distinctBy { it.url }
                 .take(RADIO_BATCH)
                 .map { r ->
@@ -725,6 +848,15 @@ class PlaybackService : MediaLibraryService() {
         Toast.makeText(this, message, Toast.LENGTH_SHORT).show()
     }
 
+    /** The alarm clock starts playback here; everything else is left to Media3. */
+    override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        if (intent?.action == AlarmRinger.ACTION_RING) {
+            exoPlayer?.let { alarmRinger.ring(this, it, serviceScope) }
+            return START_NOT_STICKY
+        }
+        return super.onStartCommand(intent, flags, startId)
+    }
+
     override fun onTaskRemoved(rootIntent: Intent?) {
         saveQueueNow()
         val player = mediaSession?.player
@@ -735,6 +867,9 @@ class PlaybackService : MediaLibraryService() {
 
     override fun onDestroy() {
         snapshotQueue()?.let(queueStore::save)
+        listenLogger.finish()
+        crossfader.release()
+        alarmRinger.silenceFallback()
         jobs.forEach { it.cancel() }
         jobs.clear()
         serviceScope.cancel()
@@ -763,6 +898,11 @@ class PlaybackService : MediaLibraryService() {
         private const val RADIO_LOOKAHEAD = 2
         private const val RADIO_BATCH = 10
         private const val FADE_MS = 2_500L
+        private const val FADE_TICK_MS = 50L
+        private const val PRAYER_CHECK_MS = 10_000L
+        private const val PRAYER_WINDOW_MS = 60_000L
+        private const val LIVE_AUDIO_MAX_WIDTH = 426
+        private const val LIVE_AUDIO_MAX_HEIGHT = 240
         const val COMMAND_FAVORITE = "com.backtune.FAVORITE"
 
         /**

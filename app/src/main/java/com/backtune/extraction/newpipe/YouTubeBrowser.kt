@@ -36,6 +36,7 @@ data class BrowseItem(
     /** Views for videos, subscribers for channels, video count for playlists. */
     val count: Long = -1L,
     val uploadedText: String? = null,
+    val isLive: Boolean = false,
 )
 
 /** Opaque continuation for "load more". */
@@ -175,7 +176,7 @@ class YouTubeBrowser @Inject constructor(
         val url = item.url?.takeIf { it.isNotBlank() } ?: return null
         val thumb = item.thumbnails.best()
         return when (item) {
-            is StreamInfoItem -> if (item.isShortFormContent || item.streamType.isLive()) null else BrowseItem(
+            is StreamInfoItem -> if (item.isShortFormContent) null else BrowseItem(
                 kind = ContentKind.VIDEO,
                 title = item.name.orEmpty(),
                 author = item.uploaderName.orEmpty(),
@@ -184,6 +185,7 @@ class YouTubeBrowser @Inject constructor(
                 durationMs = (item.duration * 1000L).coerceAtLeast(0L),
                 count = item.viewCount,
                 uploadedText = item.textualUploadDate,
+                isLive = item.streamType.isLive(),
             )
             is ChannelInfoItem -> BrowseItem(
                 kind = ContentKind.CHANNEL,

@@ -1,5 +1,6 @@
 package com.backtune.ui.screens
 
+import com.backtune.data.ContentFilter
 import android.app.Activity
 import android.content.pm.ActivityInfo
 import androidx.activity.compose.BackHandler
@@ -157,7 +158,16 @@ fun PlayerScreen(
     viewModel: PlayerViewModel,
     onBack: () -> Unit,
     onOpenChannel: (String) -> Unit = {},
+    onOpenCarMode: () -> Unit = {},
+    onOpenAlarm: () -> Unit = {},
+    onNotInterested: (url: String, title: String) -> Unit = { _, _ -> },
+    onBlockChannel: (String) -> Unit = {},
 ) {
+    var showBookmarks by remember { mutableStateOf(false) }
+    var showCast by remember { mutableStateOf(false) }
+    val abSection by viewModel.abSection.collectAsState()
+    val castState by viewModel.castState.collectAsState()
+    val rememberedSpeeds by viewModel.rememberedSpeeds.collectAsState()
     val channelUrl by viewModel.channelUrl.collectAsState()
     val normalizeVolume by viewModel.normalizeVolume.collectAsState()
     var showLyrics by remember { mutableStateOf(false) }
@@ -373,13 +383,29 @@ fun PlayerScreen(
                                 }
                             }
                         }
-                        if (SourceLinks.shareable(state.sourceUrl) != null) {
+                        if (state.hasMedia) {
                             Box {
                                 var linkMenu by remember { mutableStateOf(false) }
                                 IconButton(onClick = { linkMenu = true }) {
                                     Icon(Icons.Rounded.MoreVert, contentDescription = stringResource(R.string.more_options))
                                 }
                                 DropdownMenu(expanded = linkMenu, onDismissRequest = { linkMenu = false }) {
+                                    val link = SourceLinks.shareable(state.sourceUrl)
+                                    PlayerToolMenuItems(
+                                        PlayerToolActions(
+                                            onBookmarks = { showBookmarks = true },
+                                            onAbRepeat = viewModel::markAbPoint.takeIf { !state.isLive && !castState.isCasting },
+                                            onCast = if (viewModel.castSupported) ({ showCast = true }) else null,
+                                            onCarMode = onOpenCarMode,
+                                            onAlarm = {
+                                                viewModel.useAsAlarm()
+                                                onOpenAlarm()
+                                            },
+                                            onNotInterested = if (link != null) ({ onNotInterested(link, state.title) }) else null,
+                                            onBlockChannel = if (link != null && state.artist.isNotBlank()) ({ onBlockChannel(state.artist) }) else null,
+                                        ),
+                                        onDismiss = { linkMenu = false },
+                                    )
                                     SourceLinkMenuItems(state.sourceUrl, state.title, onDismiss = { linkMenu = false })
                                 }
                             }
@@ -628,10 +654,22 @@ fun PlayerScreen(
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                     Text(
-                        formatTime(state.durationMs),
+                        if (state.isLive) stringResource(R.string.live_badge) else formatTime(state.durationMs),
                         style = MaterialTheme.typography.labelMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        color = if (state.isLive) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
                     )
+                }
+                abSection?.takeIf { it.mediaId == state.currentMediaId }?.let {
+                    AbRepeatBar(it, onMark = viewModel::markAbPoint, onClear = viewModel::clearAb)
+                }
+                if (castState.isCasting || castState.error != null) {
+                    TextButton(onClick = { showCast = true }) {
+                        Text(
+                            castState.error ?: stringResource(R.string.cast_playing_on, castState.deviceName.orEmpty()),
+                            maxLines = 2,
+                            color = if (castState.error != null) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary,
+                        )
+                    }
                 }
 
                 Spacer(Modifier.height(8.dp))
@@ -791,6 +829,17 @@ fun PlayerScreen(
                     }
                 }
 
+                if (state.artist.isNotBlank() && !state.isLive) {
+                    Spacer(Modifier.height(8.dp))
+                    val own = rememberedSpeeds[ContentFilter.normalise(state.artist)]
+                    AudioToggleRow(
+                        title = stringResource(R.string.channel_speed),
+                        subtitle = stringResource(R.string.channel_speed_desc, state.artist),
+                        checked = own != null,
+                        onToggle = { viewModel.setRememberSpeed(state.artist, own == null) },
+                    )
+                }
+
                 Spacer(Modifier.height(16.dp))
                 HorizontalDivider()
                 Spacer(Modifier.height(12.dp))
@@ -893,6 +942,9 @@ fun PlayerScreen(
             }
         }
     }
+
+    if (showBookmarks) BookmarksSheet(viewModel, onDismiss = { showBookmarks = false })
+    if (showCast) CastSheet(viewModel, onDismiss = { showCast = false })
 
     if (showLyrics) {
         LyricsSheet(

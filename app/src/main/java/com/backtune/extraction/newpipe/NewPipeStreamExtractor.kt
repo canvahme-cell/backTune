@@ -16,6 +16,7 @@ import com.backtune.extraction.StreamExtractor
 import com.backtune.extraction.UrlNormalizer
 import com.backtune.extraction.VideoChapter
 import com.backtune.extraction.VideoStreamInfo
+import com.backtune.player.StreamResolver
 import kotlinx.coroutines.withContext
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
@@ -107,12 +108,15 @@ class NewPipeStreamExtractor @Inject constructor(
             ensureInitialized()
             StreamInfo.getInfo(ServiceList.YouTube, url)
         }
-        // Live streams are HLS-only; the player plays progressive audio.
-        if (info.streamType.isLive()) {
-            throw org.schabi.newpipe.extractor.exceptions.ContentNotSupportedException("Live streams can't be played yet")
-        }
+        val isLive = info.streamType.isLive()
         val durationSec = info.duration.coerceAtLeast(0L)
-        val audioStreams = info.audioStreams
+        // Live streams come only as an HLS playlist.
+        val liveStreams = listOfNotNull(
+            info.hlsUrl?.takeIf { isLive && it.isNotBlank() }?.let {
+                AudioStreamInfo(url = it, mimeType = StreamResolver.LIVE_MIME, bitrate = 0, averageBitrate = 0, formatName = "HLS")
+            }
+        )
+        val audioStreams = if (isLive) liveStreams else info.audioStreams
             .filter { !it.content.isNullOrBlank() }
             .map { stream ->
                 val reportedBytes = stream.itagItem?.contentLength ?: -1L
@@ -166,7 +170,7 @@ class NewPipeStreamExtractor @Inject constructor(
             }
 
         // Prefer muxed when same height exists; otherwise include MP4 video-only (720p/1080p) for MediaMuxer.
-        val combinedVideos = (muxedVideos + videoOnlyStreams)
+        val combinedVideos = if (isLive) emptyList() else (muxedVideos + videoOnlyStreams)
             .distinctBy { it.height to it.formatName }
             .sortedBy { it.height }
 
@@ -197,6 +201,7 @@ class NewPipeStreamExtractor @Inject constructor(
                         .map { it.toSearchResult() },
                     uploaderUrl = info.uploaderUrl,
                     uploaderAvatarUrl = info.uploaderAvatars.maxByOrNull { it.height }?.url,
+                    isLive = isLive,
                 )
             )
         }

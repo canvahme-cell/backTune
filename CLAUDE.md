@@ -2,7 +2,7 @@
 
 Android music player (Kotlin, Jetpack Compose, Hilt, Media3, Room) that plays audio
 from YouTube through NewPipe Extractor. Package `com.backtune`, minSdk 29, target 35,
-version 0.2.0 (versionCode 2). The user writes in Bengali; reply in Bengali.
+version 0.3.0 (versionCode 3). The user writes in Bengali; reply in Bengali.
 
 ## Working from two places without conflicts
 
@@ -76,13 +76,26 @@ Claude Code on the web (a fresh Linux clone). GitHub `main` is the single source
   `Request` has no `contentType()`; `Stream` has no `getSize()`/`getDuration()` (use
   `StreamInfo.duration`); thumbnails are `List<Image>` (`.url`).
 - Extractor failures log under tag `BackTune/Extractor`.
-- Room DB is at version 4 (subscriptions, feed_items, search_history); schemas live in
-  `app/schemas`. Add a migration for any schema change.
+- Room DB is at version 5 (v4: subscriptions, feed_items, search_history; v5: bookmarks,
+  listens, blocked, channel_speeds, batch_downloads); schemas live in `app/schemas`. Add a migration for any schema change.
 - Strings exist in English and Bengali (`values-bn`); add both.
 - Every item keeps its original web link as `sourceUrl` (tracks, downloads, queue
   items). Any menu that shows an item should include
   `SourceLinkMenuItems(sourceUrl, title, onDismiss)` (Copy link / Share link); it hides
   itself for non-web links. Pure link logic lives in `core/SourceLinks.kt`.
+
+- Live streams are HLS: queue items carry `StreamResolver.LIVE_MIME`, so Media3 picks the
+  HLS source before the lazy URI resolves. If that turns out wrong, the load fails with
+  `ERROR_CODE_WRONG_KIND` and `PlaybackService.switchLiveKind` re-queues the item.
+- A `MediaController`'s items have no `localConfiguration` (no URI or MIME type). Read those
+  from `ActivePlayerHolder.player` instead (see `PlayerViewModel.currentTrack`).
+- Crossfade (`player/Crossfader.kt`) uses a second ExoPlayer for the outgoing tail; the main
+  player always owns the queue. Casting (`player/CastManager.kt`) keeps the phone's player
+  paused as the queue and sends its current track to the TV.
+- Suggestions (For you, radio, Explore kiosks) must go through `ContentFilter.allows`; what
+  the user searched for is never filtered.
+- The music alarm starts `PlaybackService` with `AlarmRinger.ACTION_RING`. Prayer pause is
+  skipped while it rings.
 
 ## Device-test status (as of 2026-11-26, vivo Android 16, release build)
 
@@ -90,4 +103,8 @@ Tested: launch, DB 3→4 upgrade, Home shelves, dynamic color, Explore search an
 playback, synced lyrics, channel pages, queue restore, Subscriptions and Library.
 Not yet tested on a device: Android Auto, widget, Quick Settings tile, shortcuts,
 notification Favorite button, SponsorBlock, normalize, smooth transitions, subscription
-import/feed worker, language switch, update check. Don't assume these work.
+import/feed worker, language switch, update check. Nothing added in 0.3.0 has run on a
+device either: DB 4→5 upgrade, live playback, Chromecast, A-B repeat, crossfade, bookmarks,
+channel speed, batch and automatic downloads, phone music, storage screen, smart lists,
+statistics, voice search, subscription groups, blocking, lyrics picture, car mode, alarm,
+automatic backup, prayer pause. Don't assume these work.

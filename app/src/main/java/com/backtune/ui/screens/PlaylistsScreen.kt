@@ -1,5 +1,8 @@
 package com.backtune.ui.screens
 
+import com.backtune.ui.viewmodels.VideoActionsViewModel
+import androidx.compose.ui.res.pluralStringResource
+import androidx.compose.material.icons.rounded.Download
 import com.backtune.R
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
@@ -88,8 +91,10 @@ import kotlinx.coroutines.launch
 fun PlaylistsScreen(
     viewModel: PlaylistsViewModel,
     playerViewModel: PlayerViewModel,
+    actions: VideoActionsViewModel,
     onOpenPlayer: () -> Unit,
 ) {
+    val batchPending by actions.batchPending.collectAsState()
     val playlists by viewModel.playlists.collectAsState()
     val selectedId by viewModel.selectedPlaylistId.collectAsState()
     val selectedTracks by viewModel.selectedTracks.collectAsState()
@@ -262,6 +267,26 @@ fun PlaylistsScreen(
                                     Icon(Icons.Rounded.Shuffle, contentDescription = null, modifier = Modifier.size(18.dp))
                                     Spacer(Modifier.width(6.dp))
                                     Text(stringResource(R.string.shuffle))
+                                }
+                                FilledTonalButton(
+                                    onClick = { actions.downloadAll(viewModel.tracksForPlayback(selectedTracks)) },
+                                    shape = RoundedCornerShape(14.dp),
+                                ) {
+                                    Icon(
+                                        Icons.Rounded.Download,
+                                        contentDescription = stringResource(R.string.download_all),
+                                        modifier = Modifier.size(18.dp),
+                                    )
+                                }
+                            }
+                            if (batchPending > 0) {
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    Text(
+                                        pluralStringResource(R.plurals.batch_pending, batchPending, batchPending),
+                                        style = MaterialTheme.typography.bodySmall,
+                                        modifier = Modifier.weight(1f),
+                                    )
+                                    TextButton(onClick = actions::cancelBatch) { Text(stringResource(R.string.cancel)) }
                                 }
                             }
                         }

@@ -38,6 +38,10 @@ interface TrackDao {
     )
     fun observeContinueListening(limit: Int = 12): Flow<List<TrackEntity>>
 
+    /** Long recordings (lectures, albums), newest first. */
+    @Query("SELECT * FROM tracks WHERE lastPlayedAt > 0 AND durationMs >= :minMs ORDER BY lastPlayedAt DESC LIMIT :limit")
+    fun observeLong(minMs: Long, limit: Int = 100): Flow<List<TrackEntity>>
+
     @Query("SELECT * FROM tracks WHERE id = :id")
     suspend fun getById(id: String): TrackEntity?
 
@@ -47,11 +51,11 @@ interface TrackDao {
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun upsertAll(tracks: List<TrackEntity>)
 
-    @Transaction
     /** Imported-but-never-played tracks have lastPlayedAt = 0 and stay out of history. */
     @Query("UPDATE tracks SET lastPlayedAt = :now WHERE id = :id")
     suspend fun touchLastPlayed(id: String, now: Long)
 
+    @Transaction
     suspend fun recordPlayPreservingState(track: TrackEntity) {
         val existing = getById(track.id)
         upsert(

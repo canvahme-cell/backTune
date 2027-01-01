@@ -36,7 +36,11 @@ object MediaItemConverter {
      */
     private fun playbackUri(track: SimpleTrack): Uri =
         if (StreamResolver.shouldResolveLazily(track)) {
-            StreamResolver.lazyUri(track.sourceUrl, track.streamUrl)
+            StreamResolver.lazyUri(
+                track.sourceUrl,
+                track.streamUrl,
+                live = track.mimeType == StreamResolver.LIVE_MIME,
+            )
         } else {
             Uri.parse(track.streamUrl)
         }

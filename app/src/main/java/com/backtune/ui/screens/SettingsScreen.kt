@@ -217,6 +217,7 @@ fun SettingsScreen(
                         checked = settings.smoothTransitions,
                         onCheckedChange = viewModel::setSmoothTransitions,
                     )
+                    CrossfadeSetting(settings.crossfadeSeconds, viewModel::setCrossfadeSeconds)
                     SettingsSwitchRow(
                         title = stringResource(R.string.normalize_volume_label),
                         subtitle = stringResource(R.string.normalize_volume_desc),
@@ -247,6 +248,18 @@ fun SettingsScreen(
                         onCheckedChange = viewModel::setSaveSearchHistory,
                     )
                 }
+            }
+
+            item {
+                SettingsGroup(title = stringResource(R.string.prayer_times)) { PrayerSettings(settings, viewModel) }
+            }
+
+            item {
+                SettingsGroup(title = stringResource(R.string.auto_backup)) { AutoBackupSettings(settings, viewModel) }
+            }
+
+            item {
+                SettingsGroup(title = stringResource(R.string.blocked_title)) { BlockedSettings(viewModel) }
             }
 
             item {
@@ -778,7 +791,7 @@ private fun languageLabel(language: AppLanguage) = when (language) {
 }
 
 @Composable
-private fun SettingsSwitchRow(
+internal fun SettingsSwitchRow(
     title: String,
     subtitle: String,
     checked: Boolean,

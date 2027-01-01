@@ -1,5 +1,19 @@
 package com.backtune.ui.screens
 
+import androidx.compose.material.icons.rounded.Download
+import androidx.compose.material.icons.rounded.DirectionsCar
+import androidx.compose.material.icons.rounded.Alarm
+import androidx.compose.material.icons.rounded.Storage
+import androidx.compose.material.icons.rounded.BarChart
+import androidx.compose.material.icons.rounded.PhoneAndroid
+import androidx.compose.material.icons.rounded.Bookmarks
+import androidx.compose.material.icons.rounded.AutoAwesome
+import com.backtune.ui.Routes
+import com.backtune.data.SmartList
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.Alignment
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -57,6 +71,7 @@ fun LibraryScreen(
     onOpenDownloads: () -> Unit,
     onOpenSubscriptions: () -> Unit,
     onOpenSettings: () -> Unit,
+    onOpenRoute: (String) -> Unit,
 ) {
     val favorites by viewModel.favorites.collectAsState()
     val playlists by viewModel.playlists.collectAsState()
@@ -111,11 +126,39 @@ fun LibraryScreen(
                 }
             }
             item {
+                Column(Modifier.padding(horizontal = 16.dp).padding(top = 14.dp)) {
+                    SmartList.entries.chunked(2).forEach { row ->
+                        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                            row.forEach { list ->
+                                LibraryLink(
+                                    Icons.Rounded.AutoAwesome, stringResource(list.label()), Modifier.weight(1f),
+                                ) { onOpenRoute(Routes.smartRoute(list.name)) }
+                            }
+                        }
+                    }
+                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        LibraryLink(Icons.Rounded.Bookmarks, stringResource(R.string.bookmarks), Modifier.weight(1f)) { onOpenRoute(Routes.BOOKMARKS) }
+                        LibraryLink(Icons.Rounded.PhoneAndroid, stringResource(R.string.local_music), Modifier.weight(1f)) { onOpenRoute(Routes.LOCAL) }
+                    }
+                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        LibraryLink(Icons.Rounded.BarChart, stringResource(R.string.stats_title), Modifier.weight(1f)) { onOpenRoute(Routes.STATS) }
+                        LibraryLink(Icons.Rounded.Storage, stringResource(R.string.storage_title), Modifier.weight(1f)) { onOpenRoute(Routes.STORAGE) }
+                    }
+                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        LibraryLink(Icons.Rounded.Alarm, stringResource(R.string.alarm_title), Modifier.weight(1f)) { onOpenRoute(Routes.ALARM) }
+                        LibraryLink(Icons.Rounded.DirectionsCar, stringResource(R.string.car_mode), Modifier.weight(1f)) { onOpenRoute(Routes.CAR) }
+                    }
+                }
+            }
+            item {
                 SectionHeader(
                     stringResource(R.string.library_favorites),
                     modifier = Modifier.padding(horizontal = 16.dp),
                 ) {
                     if (favorites.isNotEmpty()) {
+                        IconButton(onClick = { actions.downloadAll(viewModel.favoritesAsTracks()) }) {
+                            Icon(Icons.Rounded.Download, contentDescription = stringResource(R.string.download_all))
+                        }
                         IconButton(onClick = { actions.playAll(viewModel.favoritesAsTracks()) }) {
                             Icon(Icons.Rounded.PlayArrow, contentDescription = stringResource(R.string.play_all))
                         }
@@ -147,6 +190,18 @@ fun LibraryScreen(
                 )
             }
         }
+    }
+}
+
+@Composable
+private fun LibraryLink(icon: ImageVector, title: String, modifier: Modifier = Modifier, onClick: () -> Unit) {
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        modifier = modifier.clip(RoundedCornerShape(12.dp)).clickable(onClick = onClick).padding(vertical = 12.dp, horizontal = 6.dp),
+    ) {
+        Icon(icon, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(22.dp))
+        Spacer(Modifier.width(10.dp))
+        Text(title, style = MaterialTheme.typography.bodyMedium, maxLines = 2)
     }
 }
 

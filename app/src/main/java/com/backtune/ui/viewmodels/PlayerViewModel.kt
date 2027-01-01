@@ -1,5 +1,17 @@
 package com.backtune.ui.viewmodels
 
+import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import com.backtune.player.ChannelSpeeds
+import com.backtune.player.CastState
+import com.backtune.player.CastManager
+import com.backtune.player.CastDevice
+import com.backtune.player.AbSection
+import com.backtune.player.AbRepeat
+import com.backtune.data.model.BookmarkEntity
+import com.backtune.data.db.ExtrasDao
+import android.widget.Toast
 import com.backtune.R
 import android.content.ComponentName
 import android.content.Context
@@ -86,6 +98,7 @@ data class PlaybackUiState(
     val currentQueueIndex: Int = 0,
     val isRecoveringStream: Boolean = false,
     val playbackError: String? = null,
+    val isLive: Boolean = false,
     val isVideoMode: Boolean = false,
     val isSwitchingVideoMode: Boolean = false,
     val selectedVideoHeight: Int? = null,
@@ -113,7 +126,12 @@ class PlayerViewModel @Inject constructor(
     private val equalizerManager: EqualizerManager,
     private val downloadManager: MediaDownloadManager,
     private val settingsManager: AppSettingsManager,
-    activePlayerHolder: ActivePlayerHolder,
+    private val abRepeat: AbRepeat,
+    private val channelSpeeds: ChannelSpeeds,
+    private val castManager: CastManager,
+    private val extrasDao: ExtrasDao,
+    private val alarmClock: com.backtune.alarm.AlarmClock,
+    private val activePlayerHolder: ActivePlayerHolder,
 ) : ViewModel() {
 
     private var controller: MediaController? = null
@@ -174,6 +192,77 @@ class PlayerViewModel @Inject constructor(
             }
         }
     }
+
+    // ---- A-B repeat, bookmarks, channel speed, cast ----
+
+    val abSection: StateFlow<AbSection?> = abRepeat.section
+
+    fun markAbPoint() {
+        val c = controller ?: return
+        val id = c.currentMediaItem?.mediaId ?: return
+        if (!c.isCurrentMediaItemLive) abRepeat.mark(id, c.currentPosition.coerceAtLeast(0L))
+    }
+
+    fun clearAb() = abRepeat.clear()
+
+    @kotlin.OptIn(ExperimentalCoroutinesApi::class)
+    val bookmarks: StateFlow<List<BookmarkEntity>> = currentMediaId
+        .flatMapLatest { id -> if (id == null) flowOf(emptyList()) else extrasDao.observeBookmarksFor(id) }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+
+    fun addBookmark(note: String, positionMs: Long) {
+        val track = currentTrack() ?: return
+        viewModelScope.launch {
+            extrasDao.upsertBookmark(
+                BookmarkEntity(
+                    trackId = track.id,
+                    title = track.title,
+                    author = track.author,
+                    thumbnailUrl = track.thumbnailUrl,
+                    sourceUrl = track.sourceUrl,
+                    positionMs = positionMs,
+                    note = note.trim(),
+                )
+            )
+        }
+    }
+
+    fun updateBookmark(bookmark: BookmarkEntity, note: String) {
+        viewModelScope.launch { extrasDao.upsertBookmark(bookmark.copy(note = note.trim())) }
+    }
+
+    fun deleteBookmark(id: Long) {
+        viewModelScope.launch { extrasDao.deleteBookmark(id) }
+    }
+
+    /** Makes the current song the alarm sound; time and days are set on the alarm screen. */
+    fun useAsAlarm() {
+        currentTrack()?.let { alarmClock.update(alarmClock.config.value.copy(track = it)) }
+    }
+
+    /**
+     * The current queue item as a track. Read from the player itself: the
+     * controller's copy leaves out where the audio comes from.
+     */
+    fun currentTrack(): SimpleTrack? =
+        activePlayerHolder.player.value?.currentMediaItem?.let(MediaItemConverter::toSimpleTrack)
+
+    /** Channels with a remembered speed, by normalised name. */
+    val rememberedSpeeds: StateFlow<Map<String, Float>> = channelSpeeds.speeds
+
+    fun setRememberSpeed(author: String, remember: Boolean) {
+        viewModelScope.launch {
+            if (remember) channelSpeeds.remember(author, _state.value.playbackSpeed) else channelSpeeds.forget(author)
+        }
+    }
+
+    val castState: StateFlow<CastState> = castManager.state
+    val castDevices: StateFlow<List<CastDevice>> = castManager.devices
+    val castSupported: Boolean get() = castManager.isSupported
+    fun startCastDiscovery() = castManager.startDiscovery()
+    fun stopCastDiscovery() = castManager.stopDiscovery()
+    fun connectCast(id: String) = castManager.connect(id)
+    fun disconnectCast() = castManager.disconnect()
 
     val sleepTimerState: StateFlow<SleepTimerState> = sleepTimerManager.state
     val skipSilenceEnabled: StateFlow<Boolean> = audioEnhancementManager.skipSilence
@@ -247,13 +336,16 @@ class PlayerViewModel @Inject constructor(
 
         override fun onPlayerError(error: PlaybackException) {
             // Unavailable tracks are skipped by PlaybackService; nothing to recover.
-            if (error.errorCode == StreamResolver.ERROR_CODE_UNRESOLVABLE) return
+            if (error.errorCode == StreamResolver.ERROR_CODE_UNRESOLVABLE ||
+                error.errorCode == StreamResolver.ERROR_CODE_WRONG_KIND
+            ) return
             tryRecoverCurrentStream()
         }
     }
 
     init {
         connect()
+        viewModelScope.launch { castManager.state.collect { refresh() } }
         viewModelScope.launch {
             var tick = 0
             while (true) {
@@ -407,6 +499,16 @@ class PlayerViewModel @Inject constructor(
                     return@launch
                 }
 
+                if (cachedOrFresh.isLive) {
+                    // One live playlist carries sound and picture: just allow the larger sizes.
+                    exo.trackSelectionParameters = exo.trackSelectionParameters.buildUpon().apply {
+                        if (enabled) clearVideoSizeConstraints() else setMaxVideoSize(426, 240)
+                    }.build()
+                    isVideoModeActive = enabled
+                    videoModeMediaId = currentItem.mediaId.takeIf { enabled }
+                    return@launch
+                }
+
                 if (enabled) {
                     val qualities = cachedOrFresh.videoStreams
                         .sortedWith(compareBy<VideoStreamInfo> { it.height }.thenBy { it.isVideoOnly })
@@ -504,7 +606,8 @@ class PlayerViewModel @Inject constructor(
                 sourceUrl = MediaItemConverter.sourceUrlOf(mi),
             )
         }
-        val posMs = c.currentPosition.coerceAtLeast(0)
+        val cast = castManager.state.value
+        val posMs = if (cast.isCasting) cast.positionMs else c.currentPosition.coerceAtLeast(0)
         val chapters = _state.value.chapters
         val activeChapter = chapters.lastOrNull { it.startMs <= posMs }?.title
 
@@ -514,9 +617,10 @@ class PlayerViewModel @Inject constructor(
             artist = item.mediaMetadata.artist?.toString().orEmpty(),
             artworkUrl = item.mediaMetadata.artworkUri?.toString(),
             sourceUrl = MediaItemConverter.sourceUrlOf(item),
-            isPlaying = c.isPlaying,
+            isPlaying = if (cast.isCasting) cast.isPlaying else c.isPlaying,
             positionMs = posMs,
-            durationMs = c.duration.coerceAtLeast(0),
+            durationMs = if (cast.isCasting) cast.durationMs else c.duration.coerceAtLeast(0),
+            isLive = c.isCurrentMediaItemLive || currentTrack()?.mimeType == StreamResolver.LIVE_MIME,
             hasMedia = true,
             playbackSpeed = c.playbackParameters.speed,
             skipIntervalSeconds = settingsManager.settings.value.skipIntervalSeconds,
@@ -564,6 +668,17 @@ class PlayerViewModel @Inject constructor(
     fun pauseForVideo() {
         val c = controller ?: return
         if (c.isPlaying) c.pause()
+    }
+
+    /** Plays [track] from an exact moment (a bookmark), whatever the resume setting is. */
+    fun playAt(track: SimpleTrack, positionMs: Long) {
+        val c = controller ?: return
+        if (c.currentMediaItem?.mediaId != track.id) playNow(track)
+        seekTo(positionMs)
+        if (!castManager.state.value.isCasting) {
+            if (c.playbackState == Player.STATE_IDLE) c.prepare()
+            c.play()
+        }
     }
 
     fun playNow(track: SimpleTrack) {
@@ -678,6 +793,9 @@ class PlayerViewModel @Inject constructor(
         val c = controller ?: return
         val clamped = speed.coerceIn(0.5f, 3.0f)
         c.setPlaybackSpeed(clamped)
+        // A channel with its own speed keeps the newest choice.
+        val author = _state.value.artist
+        if (channelSpeeds.speedFor(author) != null) viewModelScope.launch { channelSpeeds.remember(author, clamped) }
         refresh()
     }
 
@@ -699,17 +817,14 @@ class PlayerViewModel @Inject constructor(
     fun setBassBoost(strength: Int) = equalizerManager.setBassBoost(strength)
 
     fun skipForward(deltaMs: Long = settingsManager.settings.value.skipIntervalSeconds * 1000L) {
-        val c = controller ?: return
-        val target = (c.currentPosition + deltaMs).coerceAtMost(c.duration.coerceAtLeast(0L))
-        c.seekTo(target)
-        saveCurrentPosition(force = true)
+        val end = _state.value.durationMs
+        val target = _state.value.positionMs + deltaMs
+        // Duration is 0 until it is known (and for some live streams).
+        seekTo(if (end > 0) target.coerceAtMost(end) else target)
     }
 
     fun skipBackward(deltaMs: Long = settingsManager.settings.value.skipIntervalSeconds * 1000L) {
-        val c = controller ?: return
-        val target = (c.currentPosition - deltaMs).coerceAtLeast(0L)
-        c.seekTo(target)
-        saveCurrentPosition(force = true)
+        seekTo((_state.value.positionMs - deltaMs).coerceAtLeast(0L))
     }
 
     fun cycleRepeatMode() {
@@ -730,6 +845,10 @@ class PlayerViewModel @Inject constructor(
 
     fun togglePlayPause() {
         val c = controller ?: return
+        if (castManager.state.value.isCasting) {
+            castManager.togglePlayPause()
+            return
+        }
         if (c.isPlaying) c.pause() else {
             if (c.playbackState == Player.STATE_IDLE) c.prepare()
             c.play()
@@ -739,6 +858,10 @@ class PlayerViewModel @Inject constructor(
     fun next() = controller?.seekToNextMediaItem()
     fun previous() = controller?.seekToPreviousMediaItem()
     fun seekTo(positionMs: Long) {
+        if (castManager.state.value.isCasting) {
+            castManager.seekTo(positionMs)
+            return
+        }
         controller?.seekTo(positionMs)
         saveCurrentPosition(force = true)
     }
@@ -763,7 +886,11 @@ class PlayerViewModel @Inject constructor(
         _isLoadingDownloadOptions.value = true
         viewModelScope.launch {
             when (val result = streamResolver.getMedia(url)) {
-                is AppResult.Success -> _downloadTarget.value = result.value
+                is AppResult.Success -> if (result.value.isLive) {
+                    Toast.makeText(context, R.string.live_no_download, Toast.LENGTH_SHORT).show()
+                } else {
+                    _downloadTarget.value = result.value
+                }
                 is AppResult.Failure -> Unit
             }
             _isLoadingDownloadOptions.value = false

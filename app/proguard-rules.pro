@@ -25,3 +25,6 @@
 # Keep crash traces readable.
 -keepattributes SourceFile,LineNumberTable
 -renamesourcefileattribute SourceFile
+
+# Named in the manifest and created by reflection.
+-keep class com.backtune.player.CastOptionsProvider { *; }

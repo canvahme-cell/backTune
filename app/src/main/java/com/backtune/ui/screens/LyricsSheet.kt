@@ -1,5 +1,19 @@
 package com.backtune.ui.screens
 
+import kotlinx.coroutines.launch
+import com.backtune.ui.components.LyricsCard
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.graphics.toArgb
+import androidx.compose.ui.graphics.Color
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.material3.Button
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.background
+import androidx.compose.foundation.ExperimentalFoundationApi
+import android.widget.Toast
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
@@ -48,6 +62,12 @@ fun LyricsSheet(
     onDismiss: () -> Unit,
 ) {
     val lyrics by viewModel.lyrics.collectAsState()
+    val player by viewModel.state.collectAsState()
+    var selected by remember(player.currentMediaId) { mutableStateOf(emptySet<Int>()) }
+    var sharing by remember { mutableStateOf(false) }
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val cardColor = MaterialTheme.colorScheme.primary.toArgb()
     LaunchedEffect(Unit) { viewModel.loadLyrics() }
     LaunchedEffect(lyrics) { if (lyrics is LyricsUi.Idle) viewModel.loadLyrics() }
 
@@ -71,7 +91,16 @@ fun LyricsSheet(
                     }
                 }
                 is LyricsUi.Ready -> when (val content = l.lyrics) {
-                    is Lyrics.Synced -> SyncedLyrics(content, positionMs, onSeek = viewModel::seekTo)
+                    is Lyrics.Synced -> SyncedLyrics(
+                        content,
+                        positionMs,
+                        selected = selected,
+                        onSelect = { i ->
+                            selected = if (i in selected) selected - i
+                            else if (selected.size < LyricsCard.MAX_LINES) selected + i else selected
+                        },
+                        onSeek = viewModel::seekTo,
+                    )
                     is Lyrics.Plain -> Text(
                         content.text,
                         style = MaterialTheme.typography.bodyLarge,
@@ -88,27 +117,56 @@ fun LyricsSheet(
                     }
                 }
             }
-            Text(
-                stringResource(R.string.lyrics_source),
-                style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.padding(horizontal = 24.dp, vertical = 8.dp),
-            )
+            val synced = (lyrics as? LyricsUi.Ready)?.lyrics as? Lyrics.Synced
+            if (synced != null && selected.isNotEmpty()) {
+                Row(modifier = Modifier.padding(horizontal = 16.dp)) {
+                    Button(
+                        enabled = !sharing,
+                        onClick = {
+                            sharing = true
+                            scope.launch {
+                                val lines = selected.sorted().mapNotNull { synced.lines.getOrNull(it)?.text?.takeIf(String::isNotBlank) }
+                                runCatching {
+                                    LyricsCard.share(context, lines, player.title, player.artist, player.artworkUrl, cardColor)
+                                }.onFailure { Toast.makeText(context, R.string.error_generic, Toast.LENGTH_SHORT).show() }
+                                sharing = false
+                            }
+                        },
+                    ) { Text(stringResource(R.string.lyrics_share_card)) }
+                    TextButton(onClick = { selected = emptySet() }) { Text(stringResource(R.string.cancel)) }
+                }
+            } else {
+                Text(
+                    stringResource(R.string.lyrics_source) +
+                        if (synced != null) " • " + stringResource(R.string.lyrics_select_hint) else "",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(horizontal = 24.dp, vertical = 8.dp),
+                )
+            }
         }
     }
 }
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
-private fun SyncedLyrics(lyrics: Lyrics.Synced, positionMs: Long, onSeek: (Long) -> Unit) {
+private fun SyncedLyrics(
+    lyrics: Lyrics.Synced,
+    positionMs: Long,
+    selected: Set<Int>,
+    onSelect: (Int) -> Unit,
+    onSeek: (Long) -> Unit,
+) {
     val active = remember(positionMs, lyrics) { LyricsText.activeIndex(lyrics.lines, positionMs) }
     val listState = rememberLazyListState()
     LaunchedEffect(active) {
-        if (active >= 0) listState.animateScrollToItem((active - 2).coerceAtLeast(0))
+        // Don't pull the list away while lines are being picked.
+        if (active >= 0 && selected.isEmpty()) listState.animateScrollToItem((active - 2).coerceAtLeast(0))
     }
     LazyColumn(
         state = listState,
         contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
-        modifier = Modifier.fillMaxHeight(0.9f),
+        modifier = Modifier.fillMaxHeight(0.86f),
     ) {
         itemsIndexed(lyrics.lines) { index, line ->
             val isActive = index == active
@@ -125,7 +183,11 @@ private fun SyncedLyrics(lyrics: Lyrics.Synced, positionMs: Long, onSeek: (Long)
                 modifier = Modifier
                     .fillMaxWidth()
                     .clip(RoundedCornerShape(10.dp))
-                    .clickable { onSeek(line.timeMs) }
+                    .background(if (index in selected) MaterialTheme.colorScheme.secondaryContainer else Color.Transparent)
+                    .combinedClickable(
+                        onClick = { if (selected.isEmpty()) onSeek(line.timeMs) else onSelect(index) },
+                        onLongClick = { onSelect(index) },
+                    )
                     .padding(horizontal = 8.dp, vertical = 6.dp),
             )
         }
