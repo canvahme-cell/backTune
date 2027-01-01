@@ -64,6 +64,8 @@ data class QueueItemUi(
     val artist: String,
     val artworkUrl: String?,
     val isCurrent: Boolean,
+    /** Original web link of this queue item, for Copy link / Share link. */
+    val sourceUrl: String? = null,
 )
 
 data class PlaybackUiState(
@@ -499,6 +501,7 @@ class PlayerViewModel @Inject constructor(
                 artist = mi.mediaMetadata.artist?.toString().orEmpty(),
                 artworkUrl = mi.mediaMetadata.artworkUri?.toString(),
                 isCurrent = idx == currentIdx,
+                sourceUrl = MediaItemConverter.sourceUrlOf(mi),
             )
         }
         val posMs = c.currentPosition.coerceAtLeast(0)

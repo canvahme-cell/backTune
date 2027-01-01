@@ -4,7 +4,10 @@
 #   push to main, or "Run workflow" on main
 #       Replaces the pre-release "latest-main". Its download link never changes:
 #       https://github.com/<owner>/<repo>/releases/download/latest-main/BackTune-latest.apk
-#   "Run workflow" on another branch
+#   push to a claude/** branch (Claude Code on the web), before any merge
+#       Replaces the pre-release "latest-test", so a change can be tried on the
+#       phone first: .../releases/download/latest-test/BackTune-test.apk
+#   "Run workflow" on any other branch
 #       The APK is kept only as a workflow artifact (30 days).
 #   push a tag vX.Y.Z (must equal versionName in app/build.gradle.kts)
 #       A normal Release, which the in-app update check reads.
@@ -21,7 +24,7 @@ name: Release APK
 
 on:
   push:
-    branches: [main]
+    branches: [main, 'claude/**']
     tags: ['v*']
   workflow_dispatch:
 
@@ -100,21 +103,28 @@ jobs:
           retention-days: 30
           if-no-files-found: error
 
-      - name: Update the latest-main pre-release
-        if: github.ref == 'refs/heads/main'
+      - name: Update the rolling pre-release
+        if: github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/heads/claude/')
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
           APK: ${{ steps.apk.outputs.file }}
           VERSION: ${{ steps.version.outputs.name }}
         run: |
-          cp "$APK" BackTune-latest.apk
-          gh release delete latest-main --cleanup-tag --yes || true
-          gh release create latest-main BackTune-latest.apk \
+          if [ "$GITHUB_REF" = refs/heads/main ]; then
+            tag=latest-main asset=BackTune-latest.apk title="Latest build (main)"
+            about="Automatic build of main"
+          else
+            tag=latest-test asset=BackTune-test.apk title="Test build ($GITHUB_REF_NAME)"
+            about="Test build of branch $GITHUB_REF_NAME, not merged into main yet,"
+          fi
+          cp "$APK" "$asset"
+          gh release delete "$tag" --cleanup-tag --yes || true
+          gh release create "$tag" "$asset" \
             --prerelease \
             --target "$GITHUB_SHA" \
-            --title "Latest build (main)" \
-            --notes "Automatic build of main at ${GITHUB_SHA::7} (versionName $VERSION). Signed with the release key, so it installs over the BackTune app already on the phone."
+            --title "$title" \
+            --notes "$about at ${GITHUB_SHA::7} (versionName $VERSION). Signed with the release key, so it installs over the BackTune app already on the phone."
 
       - name: Publish the tagged release
         if: startsWith(github.ref, 'refs/tags/v')

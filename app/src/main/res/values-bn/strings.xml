@@ -358,4 +358,9 @@
     <string name="keyword_hint">যেমন: Bangla song</string>
     <string name="reset_defaults">আগের মতো করুন</string>
     <string name="keywords_empty">কোনো কিওয়ার্ড নেই। এক্সপ্লোরে শুধু YouTube-এর চার্ট দেখাবে।</string>
+    <!-- Source link: the original web link of a played or downloaded item -->
+    <string name="action_copy_link">লিংক কপি করুন</string>
+    <string name="action_share_link">লিংক শেয়ার করুন</string>
+    <string name="link_copied">লিংক কপি হয়েছে</string>
+    <string name="source_link_label">সোর্স লিংক</string>
 </resources>

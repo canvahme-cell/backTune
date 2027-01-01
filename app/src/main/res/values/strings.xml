@@ -359,4 +359,9 @@
     <string name="keyword_hint">e.g. Bangla song</string>
     <string name="reset_defaults">Reset to defaults</string>
     <string name="keywords_empty">No keywords. Explore will show only YouTube charts.</string>
+    <!-- Source link: the original web link of a played or downloaded item -->
+    <string name="action_copy_link">Copy link</string>
+    <string name="action_share_link">Share link</string>
+    <string name="link_copied">Link copied</string>
+    <string name="source_link_label">Source link</string>
 </resources>

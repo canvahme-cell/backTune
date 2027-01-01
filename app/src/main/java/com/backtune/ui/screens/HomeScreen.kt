@@ -116,6 +116,7 @@ import com.backtune.extraction.UrlNormalizer
 import com.backtune.ui.components.AddToPlaylistDialog
 import com.backtune.ui.components.ArtworkBox
 import com.backtune.ui.components.DownloadQualitySheet
+import com.backtune.ui.components.SourceLinkMenuItems
 import com.backtune.ui.theme.ThemeMode
 import com.backtune.ui.viewmodels.ClipboardCandidate
 import com.backtune.ui.viewmodels.HomeViewModel
@@ -992,6 +993,7 @@ private fun SlimTrackRow(
                             onDownload()
                         },
                     )
+                    SourceLinkMenuItems(entity.sourceUrl, entity.title, onDismiss = { menuExpanded = false })
                     DropdownMenuItem(
                         text = {
                             Text(

@@ -1,6 +1,8 @@
 package com.backtune.ui.screens
 
 import com.backtune.R
+import com.backtune.core.SourceLinks
+import com.backtune.ui.components.SourceLinkMenuItems
 import androidx.compose.ui.res.stringResource
 import android.app.Activity
 import android.content.Intent
@@ -16,8 +18,10 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.automirrored.rounded.OpenInNew
 import androidx.compose.material.icons.rounded.Fullscreen
+import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material.icons.rounded.FullscreenExit
 import androidx.compose.material.icons.rounded.PictureInPictureAlt
+import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -56,6 +60,8 @@ fun VideoPlayerScreen(
     videoUri: String,
     title: String,
     onBack: () -> Unit,
+    /** The downloaded video's original web link, for Copy link / Share link. */
+    sourceUrl: String = "",
 ) {
     val context = LocalContext.current
     val parsedUri = remember(videoUri) { runCatching { Uri.parse(videoUri) }.getOrNull() }
@@ -206,6 +212,21 @@ fun VideoPlayerScreen(
                                 contentDescription = stringResource(R.string.open_externally),
                                 tint = Color.White,
                             )
+                        }
+                    }
+                    if (SourceLinks.shareable(sourceUrl) != null) {
+                        Box {
+                            var linkMenu by remember { mutableStateOf(false) }
+                            IconButton(onClick = { linkMenu = true }) {
+                                Icon(
+                                    Icons.Rounded.MoreVert,
+                                    contentDescription = stringResource(R.string.more_options),
+                                    tint = Color.White,
+                                )
+                            }
+                            DropdownMenu(expanded = linkMenu, onDismissRequest = { linkMenu = false }) {
+                                SourceLinkMenuItems(sourceUrl, title, onDismiss = { linkMenu = false })
+                            }
                         }
                     }
                 },
